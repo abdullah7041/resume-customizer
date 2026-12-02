@@ -28,12 +28,16 @@ const baseHandler: Handler = async (event) => {
     rawBody = {};
   }
   const freePreviewRequested = rawBody.freePreview === true;
+  const refresh = rawBody.refreshRequestId;
+  const refreshId = typeof refresh === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(refresh) ? refresh : null;
+  if (refresh !== undefined && !refreshId) return { statusCode: 400, body: '{"error":"Invalid refresh request"}' };
+  let refreshStage = 'preflight';
   const isVerifyMode = rawBody.mode === 'verify';
   // Only the user-initiated applied-subset re-check is eligible for the free
   // allowance below — the automatic post-optimize verify also sends
   // mode:'verify' (same jobText) but must always bill normally, otherwise it
   // silently spends the user's one free check before they ever see it.
-  const isAppliedSubsetVerify = isVerifyMode && rawBody.verifyKind === 'applied_subset';
+  const isAppliedSubsetVerify = !refreshId && isVerifyMode && rawBody.verifyKind === 'applied_subset';
 
   // Extract auth token from header
   const authHeader = event.headers.authorization || event.headers.Authorization;
@@ -124,7 +128,19 @@ const baseHandler: Handler = async (event) => {
   }
 
   // Check credits BEFORE processing (2 credits for ai_match)
-  const creditCheck = freePreview || !userEmail || grantedFreeVerify
+  const inputHash = refreshId ? createHash('sha256').update(JSON.stringify([rawBody.resumeText, rawBody.jobText, rawBody.language])).digest('hex') : null;
+  let priorReceipt = null;
+  if (refreshId && client && user) {
+    const { data, error } = await client.from('assessment_refresh_receipts').select('input_hash,credits_remaining')
+      .eq('owner_id', user.id).eq('request_id', refreshId).maybeSingle();
+    if (error) {
+      captureError(new Error('Refresh assessment preflight failed'), { function: 'ai-match', feature: 'refresh-assessment', operationId: refreshId, stage: refreshStage, code: 'RECEIPT_LOOKUP_FAILED' });
+      return { statusCode: 503, body: '{"error":"Assessment temporarily unavailable"}' };
+    }
+    if (data && data.input_hash !== inputHash) return { statusCode: 409, body: '{"error":"Refresh inputs changed"}' };
+    priorReceipt = data;
+  }
+  const creditCheck = freePreview || !userEmail || grantedFreeVerify || priorReceipt
     ? { hasCredits: true, required: 0, available: 0 }
     : await checkCredits(userEmail, 'ai_match', { ipAddress, emailVerified });
 
@@ -165,6 +181,7 @@ const baseHandler: Handler = async (event) => {
 
     // Use fast match-only function for quick scoring (~10-15 seconds)
     const aiStartTime = Date.now();
+    refreshStage = 'provider';
     const match = await processMatchOnly(resumeText, jobText, language);
     const latencyMs = Date.now() - aiStartTime;
     const normalizedScore = normalizeScore(match.score, 'match score');
@@ -202,9 +219,17 @@ const baseHandler: Handler = async (event) => {
     };
 
     // Consume credits AFTER successful match (BEFORE database writes to minimize latency)
-    const creditResult = freePreview || !userEmail || grantedFreeVerify
-      ? { creditsRemaining: null }
-      : await consumeCredits(userEmail, 'ai_match');
+    refreshStage = 'billing';
+    let creditResult: { creditsRemaining: number | null };
+    if (priorReceipt) creditResult = { creditsRemaining: priorReceipt.credits_remaining };
+    else if (freePreview || !userEmail || grantedFreeVerify) creditResult = { creditsRemaining: null };
+    else if (refreshId && client && user) {
+      const { data, error } = await client.rpc('debit_assessment_refresh', {
+        p_owner: user.id, p_request: refreshId, p_hash: inputHash, p_email: userEmail,
+      });
+      if (error || !Number.isInteger(data)) throw new Error('Assessment debit failed');
+      creditResult = { creditsRemaining: data };
+    } else creditResult = await consumeCredits(userEmail, 'ai_match');
 
     // Save privacy-safe summary metadata ASYNCHRONOUSLY (don't await - fire and forget)
     // This prevents database latency from eating into the 90s Netlify timeout.
@@ -249,7 +274,13 @@ const baseHandler: Handler = async (event) => {
     }
 
     // Don't send timeout errors to Sentry (expected behavior under load)
-    if (errorDetails?.name !== 'TimeoutError') {
+    if (refreshId) {
+      const code = errorDetails?.status === 504 || errorDetails?.name === 'TimeoutError' ? 'TIMEOUT'
+        : refreshStage === 'billing' ? 'DEBIT_FAILED' : 'MATCH_FAILED';
+      captureError(new Error(`Refresh assessment ${refreshStage}: ${code}`), {
+        function: 'ai-match', feature: 'refresh-assessment', operationId: refreshId, stage: refreshStage, code,
+      });
+    } else if (errorDetails?.name !== 'TimeoutError') {
       let rawBody: Record<string, unknown> = {};
       try {
         rawBody = event.body ? JSON.parse(event.body) : {};

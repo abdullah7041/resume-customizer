@@ -125,15 +125,15 @@ it('hydrates a saved server search in a fresh browser',async()=>{
  mocks.intent=null;mocks.serverIntent.mockResolvedValue({targetRoles:['Data Analyst'],locations:['Jeddah']});
  render(<JobsFirstSection/>);
  await waitFor(()=>expect(mocks.search).toHaveBeenCalledWith(expect.objectContaining({targetRoles:['Data Analyst'],locations:['Jeddah']}),expect.any(AbortSignal)));
- expect(screen.getByRole('textbox',{name:'Target roles'})).toHaveValue('Data Analyst');
+ expect(screen.getByRole('textbox',{name:'Job title or company'})).toHaveValue('Data Analyst');
 });
 it('keeps user edits when saved server preferences arrive late',async()=>{
  mocks.intent=null;let resolveIntent:(value:unknown)=>void=()=>{};
  mocks.serverIntent.mockImplementation(()=>new Promise(resolve=>{resolveIntent=resolve;}));
  render(<JobsFirstSection/>);
- fireEvent.change(screen.getByRole('textbox',{name:'Target roles'}),{target:{value:'My chosen role'}});
+ fireEvent.change(screen.getByRole('textbox',{name:'Job title or company'}),{target:{value:'My chosen role'}});
  resolveIntent({targetRoles:['Old role']});
- await waitFor(()=>expect(screen.getByRole('textbox',{name:'Target roles'})).toHaveValue('My chosen role'));
+ await waitFor(()=>expect(screen.getByRole('textbox',{name:'Job title or company'})).toHaveValue('My chosen role'));
  expect(mocks.search.mock.calls.every(call=>!call[0].targetRoles.includes('Old role'))).toBe(true);
 });
 
@@ -148,4 +148,22 @@ it('accepts a successful empty catalogue without reporting an incident', async (
  render(<JobsFirstSection/>);
  await screen.findByText(/No jobs match these filters/);
  expect(outcome).not.toHaveBeenCalled();
+});
+
+it('submits a company query separately and offers retry for an unavailable board', async () => {
+ const employer = { id: 'elm', name: 'Elm', checkedAt: null, careersUrl: 'https://career.elm.sa/' };
+ render(<JobsFirstSection />);
+ await screen.findByText('AI Engineer');
+ mocks.search.mockResolvedValueOnce({ postings: [], companies: [], nextOffset: null,
+   employerMatches: [{ ...employer, status: 'unavailable' }] });
+ fireEvent.change(screen.getByRole('textbox', { name: 'Job title or company' }), { target: { value: 'علم' } });
+ fireEvent.click(screen.getByRole('button', { name: 'Find jobs' }));
+ await screen.findByText(/Could not verify current vacancies/);
+ expect(mocks.search).toHaveBeenLastCalledWith(expect.objectContaining({ query: 'علم', targetRoles: ['AI Engineer'] }), expect.any(AbortSignal));
+ expect(mocks.setIntent).not.toHaveBeenCalled();
+ expect(screen.queryByText(/No current vacancies/)).not.toBeInTheDocument();
+ mocks.search.mockResolvedValueOnce({ postings: [], companies: [], nextOffset: null,
+   employerMatches: [{ ...employer, status: 'no_vacancies' }] });
+ fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+ await screen.findByText(/No current vacancies/);
 });

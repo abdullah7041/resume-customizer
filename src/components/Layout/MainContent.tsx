@@ -2339,7 +2339,11 @@ export default function MainContent() {
         setNoVerifiedEdits(noEdits);
         const failureMessage = noEdits
           ? t('sections.optimize.failure.noEvidence', 'No suggested rewrite could be traced to your CV. Add a concrete example from your work before trying again. No credits were charged.')
-          : error?.message ?? 'Optimization failed';
+          : pending
+            ? t('sections.optimize.failure.waitForResults', 'Your optimization is still processing. Check for results with the same request.')
+            : error.isBillingStateUnknown
+              ? t('sections.optimize.failure.recover', 'We could not confirm the result. Retry to recover your existing request.')
+              : t('sections.optimize.failure.tryAgain', 'The résumé could not be optimized. Try again.');
         setOptimizationFailure(failureMessage);
         useResumeStore.getState().setOptimizeRun({
           status: 'failed',
@@ -2357,11 +2361,7 @@ export default function MainContent() {
           status ? `Status ${status}` : null,
           code ? `Code ${code}` : null,
         ].filter(Boolean);
-        const descriptionParts = [
-          error?.message || "Please try again shortly.",
-          ...details,
-          "Save your best bullets before retrying.",
-        ];
+        const descriptionParts = [failureMessage, ...details];
 
         pushToast(
           {

@@ -502,7 +502,7 @@ export const analyzeResumeWithAI = async (resumeText, jobDescription, language =
       const response = await fetch(MATCH_ENDPOINT, {
         method: "POST",
         headers,
-        body: JSON.stringify({ resumeText, jobText: jobDescription, language, ...(freePreview ? { freePreview } : {}), ...(mode ? { mode } : {}), ...(verifyKind ? { verifyKind } : {}), ...((options.requireFreeVerify === true || freePreview) ? { requireFreeVerify: true } : {}) }),
+        body: JSON.stringify({ resumeText, jobText: jobDescription, language, ...(freePreview ? { freePreview } : {}), ...(mode ? { mode } : {}), ...(options.refreshRequestId ? { refreshRequestId: options.refreshRequestId } : {}), ...(verifyKind ? { verifyKind } : {}), ...((options.requireFreeVerify === true || freePreview) ? { requireFreeVerify: true } : {}) }),
       });
 
       const data = await handleResponse(response);
@@ -534,7 +534,11 @@ export const analyzeResumeWithAI = async (resumeText, jobDescription, language =
       error.status = error.status || 500;
 
       // Capture error in Sentry (but skip for auth errors)
-      if (error.status !== 401) {
+      if (options.refreshRequestId && error.status >= 500) {
+        Sentry.captureException(new Error('Refresh assessment request failed'), {
+          tags: { feature: 'refresh-assessment', stage: 'delivery', requestId: options.refreshRequestId },
+        });
+      } else if (!options.refreshRequestId && error.status !== 401) {
         Sentry.captureException(error, {
           tags: { api_function: 'analyzeResumeWithAI' },
           contexts: {

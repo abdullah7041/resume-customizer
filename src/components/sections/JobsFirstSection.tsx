@@ -48,7 +48,7 @@ function CatalogueFeed({ onMatchPosting, onToast }: Props) {
   const [location, setLocation] = useState(intent?.locations?.[0] ?? '');
   const editedSearch = useRef(false);
   const searchRequested = useRef(false);
-  const [query, setQuery] = useState({ roles: intent?.targetRoles ?? [], locations: intent?.locations ?? [] });
+  const [query, setQuery] = useState<{ roles: string[]; locations: string[]; text?: string }>({ roles: intent?.targetRoles ?? [], locations: intent?.locations ?? [] });
   const [followedOnly, setFollowedOnly] = useState(false);
   const [age, setAge] = useState('7');
   const [offset, setOffset] = useState(0);
@@ -102,21 +102,21 @@ function CatalogueFeed({ onMatchPosting, onToast }: Props) {
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true); setError('');
-    setPage(previous => previous ? { ...previous, postings: [], nextOffset: null } : null);
+    setPage(previous => previous ? { ...previous, postings: [], nextOffset: null, employerMatches: [] } : null);
     const activeCV = resumeId && resumeText ? { id: resumeId, text: resumeText, language: ar ? 'ar' as const : 'en' as const } : undefined;
     checkController.current?.abort();
-    void searchJobs({ targetRoles: query.roles, locations: query.locations, seniority: intent?.seniority, followedOnly, offset, activeCV, ...(age ? { maxAgeDays: Number(age) } : {}) }, controller.signal).then(result => {
+    void searchJobs({ targetRoles: query.roles, query: query.text, locations: query.locations, seniority: intent?.seniority, followedOnly, offset, activeCV, ...(age ? { maxAgeDays: Number(age) } : {}) }, controller.signal).then(result => {
       if (controller.signal.aborted) return;
       setPage(result);
       setChecks(result.checks ?? {});
-      if (searchRequested.current) {
-        searchRequested.current = false;
+      if (searchRequested.current && result.postings.length) {
         notify('success', text(`${result.postings.length} jobs shown for your search`, `نعرض ${result.postings.length} وظيفة لبحثك`));
       }
+      searchRequested.current = false;
     }).catch(cause => {
       if (!controller.signal.aborted && cause?.name !== 'AbortError') {
         if (cause?.status !== 401 && cause?.status !== 403) reportUserOutcome('feed_load_failed');
-        setError(cause instanceof Error ? cause.message : text('Search failed. Try again.', 'تعذر البحث. حاول مجدداً.'));
+        setError(cause?.status === 401 ? text('Sign in to search jobs.', 'سجّل الدخول للبحث عن وظائف.') : text('Search failed. Try again.', 'تعذر البحث. حاول مجدداً.'));
         searchRequested.current = false;
       }
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -242,7 +242,7 @@ function CatalogueFeed({ onMatchPosting, onToast }: Props) {
           <div className="flex flex-wrap gap-2" aria-label={text('Company categories', 'فئات الشركات')}>
             {['', 'startup', 'scaleup', 'enterprise', 'public_sector'].map(category => <button key={category} className={`${buttonClass} ${companyCategory === category ? 'bg-emerald-700 text-white' : 'bg-emerald-500/10 text-ink'}`} aria-pressed={companyCategory === category} onClick={() => setCompanyCategory(category)}>{category ? companyType(category) : text('All companies', 'كل الشركات')}</button>)}
           </div>
-          {error && <p role="alert" className="rounded-lg border border-red-500/30 p-3 text-sm text-destructive">{error}</p>}
+          {error && <p role="alert" className="rounded-lg border border-red-500/30 p-3 text-sm text-destructive">{error} <button type="button" className="underline" onClick={() => setRefresh(value => value + 1)}>{text('Retry', 'حاول مجدداً')}</button></p>}
           {feedback && <p role="status" className="text-sm text-ink-muted">{feedback.title}</p>}
           {loading && !page?.companies.length && <p role="status">{text('Loading companies…', 'جارٍ تحميل الشركات…')}</p>}
           {!loading && !error && !companies.length && <p className="text-sm text-ink-muted">{text('No companies in the directory match these filters.', 'لا توجد شركات في الدليل تطابق هذه التصفية.')}</p>}
@@ -255,14 +255,12 @@ function CatalogueFeed({ onMatchPosting, onToast }: Props) {
         </div> : <>
           <form className="grid items-end gap-2 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto]" onSubmit={event => {
             event.preventDefault();
-            const targetRoles = roles.split(/[,،]/).map(role => role.trim()).filter(Boolean).map(role => role.slice(0, 120)).slice(0, 10);
             const locations = location.trim() ? [location.trim()] : [];
-            searchRequested.current = true; setOffset(0); setQuery({ roles: targetRoles, locations });
-            const next = { targetRoles, locations, seniority: intent?.seniority, meta: { confidence: 'high' as const, completeness: 100, updatedAt: new Date().toISOString() } };
-            useResumeStore.getState().setSearchIntent(next);
-            if (targetRoles.length) void saveSearchIntent(next).then(result => { if (result.error && mounted.current) setError(text('Search preferences could not be saved.', 'تعذر حفظ تفضيلات البحث.')); }).catch(() => { if (mounted.current) setError(text('Search preferences could not be saved.', 'تعذر حفظ تفضيلات البحث.')); });
+            searchRequested.current = true;
+            setOffset(0);
+            setQuery({ roles: intent?.targetRoles ?? [], locations, text: roles.trim() });
           }}>
-            <label className="min-w-0 text-xs font-semibold text-ink-muted">{text('Target roles', 'الوظائف المستهدفة')}<span className="mt-1 flex items-center gap-2 rounded-lg border border-line bg-background px-3"><Search className="h-4 w-4 shrink-0" aria-hidden="true" /><input className="min-h-11 min-w-0 flex-1 bg-transparent text-sm font-normal text-ink outline-none" maxLength={600} value={roles} placeholder={text('Role or job title', 'المسمى الوظيفي')} onChange={event => { editedSearch.current = true; setRoles(event.target.value); }} /></span></label>
+            <label className="min-w-0 text-xs font-semibold text-ink-muted">{text('Job title or company', 'المسمى الوظيفي أو الشركة')}<span className="mt-1 flex items-center gap-2 rounded-lg border border-line bg-background px-3"><Search className="h-4 w-4 shrink-0" aria-hidden="true" /><input className="min-h-11 min-w-0 flex-1 bg-transparent text-sm font-normal text-ink outline-none" maxLength={600} value={roles} placeholder={text('Search by title or company name', 'ابحث بالمسمى أو اسم الشركة')} onChange={event => { editedSearch.current = true; setRoles(event.target.value); }} /></span></label>
             <label className="min-w-0 text-xs font-semibold text-ink-muted">{text('Location', 'الموقع')}<span className="mt-1 flex items-center gap-2 rounded-lg border border-line bg-background px-3"><MapPin className="h-4 w-4 shrink-0" aria-hidden="true" /><input className="min-h-11 min-w-0 flex-1 bg-transparent text-sm font-normal text-ink outline-none" maxLength={100} value={location} placeholder={text('Saudi Arabia', 'السعودية')} onChange={event => { editedSearch.current = true; setLocation(event.target.value); }} /></span></label>
             <button className={`${primaryClass} min-h-11`} type="submit" disabled={loading}>{loading ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Search className="h-4 w-4" aria-hidden="true" />}{text('Find jobs', 'ابحث عن وظائف')}</button>
           </form>
@@ -272,11 +270,17 @@ function CatalogueFeed({ onMatchPosting, onToast }: Props) {
             <label className="inline-flex min-h-10 items-center gap-2">{text('Published within', 'تاريخ النشر')}<select className="min-h-9 rounded-md border border-line bg-background px-2 text-ink" value={age} onChange={event => { setOffset(0); setAge(event.target.value); }}>{[['1', text('24 hours', '24 ساعة')], ['7', text('7 days', '7 أيام')], ['30', text('30 days', '30 يوماً')], ['', text('Any time', 'أي وقت')]].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           </div>
           <JobAlertSettings compact persistIntent={async () => {
-            if (!query.roles.length) throw new Error(text('Set a target role first.', 'حدد وظيفة مستهدفة أولاً.'));
-            const result = await saveSearchIntent({ targetRoles: query.roles, locations: query.locations, seniority: intent?.seniority, meta: { confidence: 'high', completeness: 100, updatedAt: new Date().toISOString() } });
+            const explicitTitles = page && !page.employerMatches?.length && query.text
+              ? query.text.split(/[,،]/).map(role => role.trim().slice(0, 120)).filter(Boolean).slice(0, 10) : [];
+            const targetRoles = explicitTitles.length ? explicitTitles : query.roles;
+            if (!targetRoles.length) throw new Error(text('Set a target job title first.', 'حدد مسمى وظيفياً مستهدفاً أولاً.'));
+            const next = { targetRoles, locations: query.locations, seniority: intent?.seniority,
+              meta: { confidence: 'high' as const, completeness: 100, updatedAt: new Date().toISOString() } };
+            const result = await saveSearchIntent(next);
             if (result.error) throw new Error(result.error);
+            useResumeStore.getState().setSearchIntent(next);
           }} />
-          {error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-sm text-destructive">{error}</p>}
+          {error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-sm text-destructive">{error} <button type="button" className="underline" onClick={() => setRefresh(value => value + 1)}>{text('Retry', 'حاول مجدداً')}</button></p>}
           {feedback && <p role="status" aria-live="polite" className="text-sm text-ink-muted">{feedback.title}</p>}
           <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-background px-3 py-2" aria-live="polite">
             <button className={outlineClass} disabled={!resume || !canCheck || checking > 0 || loading} onClick={() => void checkJobs()}>{checking ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4" aria-hidden="true" />}{text('Check my matches (up to 10)', 'افحص التوافق (حتى 10)')}</button>
@@ -284,7 +288,16 @@ function CatalogueFeed({ onMatchPosting, onToast }: Props) {
             {checking > 0 && <progress className="h-2 min-w-24 flex-1 accent-emerald-700" max={batchSize} value={batchSize - checking} aria-label={text('CV check progress', 'تقدم فحص السيرة')} />}
             {canRetry && <button className={`${buttonClass} underline`} disabled={checking > 0 || loading} onClick={() => void checkJobs(true)}>{text('Retry failed checks', 'أعد محاولة الفحوص المتعثرة')}</button>}
           </div>
-          {!loading && !error && !page?.postings.length && <div className="rounded-xl border border-dashed border-line p-6 text-sm text-ink-muted">{text('No jobs match these filters. Try another role or a wider date range.', 'لا توجد وظائف بهذه المرشحات. جرّب وظيفة أخرى أو مدة أوسع.')}</div>}
+          {!loading && !error && page?.employerMatches?.filter(company => company.status !== 'has_vacancies' || !page.postings.length).map(company => <div key={company.id} role="status" className="rounded-lg border border-line p-3 text-sm">
+            <strong>{company.name}</strong>{' · '}
+            {company.status === 'unavailable' ? text('Could not verify current vacancies.', 'تعذر التحقق من الوظائف الشاغرة.')
+              : company.status === 'no_vacancies' ? text('No current vacancies.', 'لا توجد وظائف شاغرة حالياً.')
+                : text('No vacancies match your filters.', 'لا توجد وظائف تطابق عوامل التصفية.')}
+            {' '}{company.status === 'unavailable' && <button type="button" className="underline" onClick={() => setRefresh(value => value + 1)}>{text('Retry', 'حاول مجدداً')}</button>}
+            {company.checkedAt && <span className="block text-xs text-ink-muted">{text('Last successful check', 'آخر تحقق ناجح')}{' · '}{new Date(company.checkedAt).toLocaleString(ar ? 'ar-SA' : 'en-SA')}</span>}
+            {' '}{company.careersUrl && <a className="underline" href={company.careersUrl} target="_blank" rel="noreferrer">{text('Careers site', 'موقع التوظيف')}</a>}
+          </div>)}
+          {!loading && !error && !page?.employerMatches?.length && !page?.postings.length && <div className="rounded-xl border border-dashed border-line p-6 text-sm text-ink-muted">{text('No jobs match these filters. Try another role or a wider date range.', 'لا توجد وظائف بهذه المرشحات. جرّب وظيفة أخرى أو مدة أوسع.')}</div>}
           <div className="space-y-2">{!loading && page?.postings.map(posting => {
             const company = catalogue.get(posting.companyId);
             const check = checks[posting.id];

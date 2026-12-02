@@ -17,12 +17,14 @@ export interface CatalogueCompany {
 export interface JobSearchPage {
     postings: FeedPosting[];
     companies: CatalogueCompany[];
+    employerMatches?: { id: string; name: string; checkedAt: string | null; careersUrl: string | null; status: 'unavailable' | 'has_vacancies' | 'no_vacancies' }[];
     nextOffset: number | null;
     checks?: Record<string, { status: 'ready'; match: MatchResult; jobRevision: string } | { status: 'stale' }>;
     historyUnavailable?: boolean;
 }
 export async function searchJobs(input: FeedIntent & {
     offset: number;
+    query?: string;
     followedOnly: boolean;
     maxAgeDays?: number;
     activeCV?: { id: string; text: string; language: 'ar' | 'en' };
@@ -34,7 +36,7 @@ export async function searchJobs(input: FeedIntent & {
         throw Object.assign(new Error('Sign in to search jobs'), { status: 401 });
     const { activeCV, ...filters } = input;
     const cv = activeCV && { id: activeCV.id, revision: await fingerprintText(activeCV.text.trim()), language: activeCV.language };
-    const response = await fetch('/.netlify/functions/job-search', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session.access_token}` }, body: JSON.stringify({ ...filters, cv }), signal });
+    const response = await fetch('/.netlify/functions/job-search', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session.access_token}` }, body: JSON.stringify({ ...filters, cv }), signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) });
     const result = await response.json();
     assertPrivateSession(revision, data.session.user.id);
     if (!response.ok)

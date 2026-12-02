@@ -49,3 +49,15 @@ it('rejects invalid page sizes and returns an unavailable status while rollout i
  vi.stubEnv('JOB_CATALOGUE_ENABLED','false');
  expect((await invoke({targetRoles:['AI Engineer']})).statusCode).toBe(503);
 });
+
+it('distinguishes successful empty, filtered, and unavailable employer results', async () => {
+ const company = { id: 'company', display_name: 'Elm', source: 'jsonld', token: 'https://career.elm.sa/search/?q=',
+   careers_url: 'https://career.elm.sa/', last_status: 'ok', last_fetched_at: new Date().toISOString() };
+ mocks.companies = [company];
+ const search = () => invoke({ targetRoles: [], query: 'علم', followedOnly: true });
+ expect(JSON.parse((await search()).body!).employerMatches[0].status).toBe('has_vacancies');
+ mocks.companies = [{ ...company, last_status: 'failed' }];
+ expect(JSON.parse((await search()).body!).employerMatches[0].status).toBe('unavailable');
+ mocks.companies = [{ ...company, id: 'empty' }];
+ expect(JSON.parse((await search()).body!).employerMatches[0].status).toBe('no_vacancies');
+});

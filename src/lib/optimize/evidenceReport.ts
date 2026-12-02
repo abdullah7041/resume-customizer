@@ -49,9 +49,10 @@ const canonicalOmissions = (value: EvidenceReportInput['omissions']) => value
 export async function buildCandidateEvidenceReport(input: EvidenceReportInput): Promise<CandidateEvidenceReport> {
   // Capture before hashing: live store changes must never enter a reviewed snapshot.
   const data = structuredClone(input);
+  const refresh = data.refreshedAssessment;
   const active = await createAssessmentContext({ resumeText: data.resumeText, jobDescription: data.jobDescription,
-    language: data.language, kind: 'optimize', isOptimized: false, rubricVersion: 'optimize-v1' });
-  const saved = data.run?.assessment;
+    language: data.language, kind: refresh ? 'match' : 'optimize', isOptimized: refresh?.context.isOptimized ?? false, rubricVersion: refresh ? 'match-v1' : 'optimize-v1' });
+  const saved = refresh ?? data.run?.assessment;
   const savedValid = isAssessmentContext(saved?.context) && typeof saved?.requestId === 'string'
     && !!saved.requestId.trim() && typeof saved.createdAt === 'string' && !!saved.createdAt.trim();
   const savedContext = savedValid ? saved.context : null;

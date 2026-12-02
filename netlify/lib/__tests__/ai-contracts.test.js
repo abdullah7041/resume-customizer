@@ -994,3 +994,12 @@ describe('vision2030_alignment contract normalization', () => {
     expect(messages[0].content).toContain('Do not return only scores or sector cards');
   });
 });
+
+it('makes one corrective Optimize request and still rejects a second invalid result', async () => {
+  callOpenRouterMock.mockReset().mockResolvedValue('{"match_score":"invalid"}');
+  await expect(executeAiContract('optimize', { resumeText: 'Built reports', jobDescription: 'Analyst' }))
+    .rejects.toMatchObject({ code: 'AI_CONTRACT_VALIDATION_FAILED' });
+  expect(callOpenRouterMock).toHaveBeenCalledTimes(2);
+  expect(callOpenRouterMock.mock.calls[0][3]).toMatchObject({ requireSchemaSupport: true });
+  expect(callOpenRouterMock.mock.calls[1][1].at(-1).content).not.toContain('invalid');
+});

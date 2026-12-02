@@ -1,0 +1,23 @@
+name: Watheq auto-fix heartbeat
+on:
+  schedule:
+    - cron: '19 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    environment: autofix
+    timeout-minutes: 3
+    steps:
+      - name: Check signed intake readiness
+        env:
+          ENABLED: ${{ vars.AUTOFIX_ENABLED }}
+          ORIGIN: ${{ vars.AUTOFIX_PRODUCTION_ORIGIN }}
+          PROBE: ${{ secrets.AUTOFIX_PROBE_TOKEN }}
+        run: |
+          test "$ENABLED" = true
+          test "$ORIGIN" = 'https://watheqai.app'
+          test -n "$PROBE"
+          curl --fail --silent --show-error --max-time 15 \
+            --header "x-watheq-autofix-probe: $PROBE" "$ORIGIN/.netlify/functions/autofix-alert"

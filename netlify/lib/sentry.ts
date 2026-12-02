@@ -178,7 +178,8 @@ export function captureError(error: Error | unknown, context?: Record<string, un
         if (typeof context.recovery === 'string' && ['recovered', 'reconciliation', 'before-charge'].includes(context.recovery)) tags.recovery = context.recovery;
         Sentry.captureException(new Error(`Optimize ${stage}: ${code}`), {
             fingerprint: ['optimize', stage, code], tags,
-            extra: { status: context.status, evidenceFailures: extra?.evidenceFailures },
+            extra: { status: context.status, evidenceFailures: extra?.evidenceFailures,
+                validationCodes: Array.isArray(context.validationCodes) ? context.validationCodes.filter(code => typeof code === 'string' && /^(invalid_type|too_big|too_small|invalid_value|unrecognized_keys|invalid_union|invalid_format|custom)$/.test(code)) : undefined },
         });
         return;
     }

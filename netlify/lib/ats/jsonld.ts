@@ -1,3 +1,4 @@
+import { extractJobPostingMicrodata } from '../job-page-extract.js';
 import { publication } from './publication.js';
 // Tier 2: the company's own careers site.
 //
@@ -172,6 +173,60 @@ function candidateLinks(html: string, pageUrl: string): string[] {
   return links;
 }
 
+const reviewedListings = new Set([
+  'https://career.elm.sa/search/?q=',
+  'https://jobs.ceermotors.com/search/?q=',
+]);
+
+export function readReviewedListing(html: string, board: string) {
+  const urls = new Set<string>();
+  for (const [, path] of html.matchAll(/href=["'](\/(?:elm\/)?job\/[^"'<>\s]+\/\d+\/)["']/gi)) {
+    const url = new URL(path, board);
+    if (url.origin === new URL(board).origin) urls.add(url.href);
+  }
+  const total = html.match(/class="paginationLabel"[^>]*>\s*Results\s*<b>[^<]+<\/b>\s*of\s*<b>(\d+)<\/b>/i);
+  if (total) return { urls: [...urls], total: Number(total[1]) };
+  if (!urls.size && /id="noresults"/.test(html) && /There are currently no open positions matching/.test(html)) return { urls: [], total: 0 };
+  return null;
+}
+
+async function fetchReviewedListing(board: string, html: string): Promise<FetchOutcome> {
+  const failure = { ok: false, status: 200, postings: [], error: 'incomplete reviewed career listing' };
+  const first = readReviewedListing(html, board);
+  if (!first || first.total > 50) return failure;
+  const urls = new Set(first.urls);
+  for (let offset = urls.size; offset > 0 && offset < first.total; offset = urls.size) {
+    const next = new URL(board);
+    next.searchParams.set('startrow', String(offset));
+    const page = await fetchPage(next.href);
+    const list = page && readReviewedListing(page, board);
+    if (!list || list.total !== first.total) return failure;
+    list.urls.forEach(url => urls.add(url));
+    if (urls.size === offset) return failure;
+  }
+  if (urls.size !== first.total) return failure;
+  const postings: RawPosting[] = [];
+  const links = [...urls];
+  for (let start = 0; start < links.length; start += FOLLOW_CONCURRENCY) {
+    const batch = links.slice(start, start + FOLLOW_CONCURRENCY);
+    const details = await Promise.all(batch.map(async link => {
+      const page = await fetchPage(link);
+      const node = page && extractStructuredData(page)[0];
+      const microdata = page && !node ? extractJobPostingMicrodata(page) : null;
+      const posting = node ? toPosting(node, link) : microdata ? {
+        ...publication(microdata.datePosted), title: microdata.title, location: microdata.location,
+        description: boundDescription(microdata.description),
+      } : null;
+      return posting ? { ...posting, externalId: new URL(link).pathname.match(/(\d+)\/$/)![1], applyUrl: link } : null;
+    }));
+    for (const detail of details) {
+      if (!detail) return failure;
+      postings.push(detail);
+    }
+  }
+  return { ok: true, status: 200, postings, completeListing: true };
+}
+
 export const jsonld: AtsProvider = {
   source: 'jsonld',
 
@@ -196,6 +251,8 @@ export const jsonld: AtsProvider = {
     if (html === null) {
       return { ok: false, status: null, postings: [], error: 'careers page unreachable' };
     }
+
+    if (reviewedListings.has(ref.token)) return fetchReviewedListing(ref.token, html);
 
     const postings: RawPosting[] = [];
     const seenIds = new Set<string>();

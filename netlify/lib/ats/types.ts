@@ -37,6 +37,8 @@ export interface FetchOutcome {
   postings: RawPosting[];
   error?: string;
   retryAt?: string;
+  /** Explicit proof of completeness from a reviewed public listing. */
+  completeListing?: boolean;
 }
 
 export interface CompanyRef {

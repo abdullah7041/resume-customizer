@@ -41,3 +41,13 @@ it('corrects older dated metadata but preserves newer reviews including delibera
  const mixed = classifyEmployer({source:'workable',token:'salla',company_category:'enterprise',sector:null,classification_source:'https://example.test/owner-review'});
  expect(mixed).toMatchObject({company_category:'enterprise',sector:'E-commerce software',classification_source:'https://example.test/owner-review',category_evidence:{source:'https://example.test/owner-review'},sector_evidence:{source:'https://salla.com/en/ai-info'}});
 });
+
+it.each(['elm', 'Elm', 'ceer', 'علم', 'سير', 'motors'])('finds employer vacancies for %s', query => {
+ const companies = [
+  { id: 'a', display_name: 'Elm', source: 'jsonld', token: 'https://career.elm.sa/search/?q=' },
+  { id: 'b', display_name: 'Ceer Motors', source: 'jsonld', token: 'https://jobs.ceermotors.com/search/?q=' },
+ ];
+ const rows = companies.map(company => ({id: company.id, companyId: company.id, title:'Financial Analyst', location:'Riyadh', firstSeenAt:'2026-11-16', postedAt:null} as FeedPosting));
+ expect(searchPostings(rows, {targetRoles:[]}, {offset:0, limit:10, query, companies}).postings.map(row => row.id))
+  .toEqual([['elm', 'Elm', 'علم'].includes(query) ? 'a' : 'b']);
+});

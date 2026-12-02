@@ -1,4 +1,4 @@
-import type { AssessmentContext } from '@/types/assessment';
+import type { AssessmentContext, AssessmentRecord } from '@/types/assessment';
 import type { EvidenceSource, EvidenceInputOmissions } from '@/types/optimization-evidence';
 import type { OptimizeRunRecord, OptimizationResult } from '@/types/templates';
 
@@ -12,6 +12,7 @@ export interface EvidenceReportInput {
   jobDescription: string;
   language: 'en' | 'ar';
   assessmentCurrent: boolean;
+  refreshedAssessment?: AssessmentRecord<{ score: number }> | null;
   run: OptimizeRunRecord | null;
   sources: EvidenceSource[];
   cards: OptimizationResult[];

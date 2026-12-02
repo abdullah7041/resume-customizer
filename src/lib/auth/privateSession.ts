@@ -9,7 +9,7 @@ const PRIVATE_KEYS = [
   'watheq:coverLetter', 'airo:coverLetter', 'watheq:interviewQuestions', 'airo:interviewQuestions',
   'watheq:bulkAnalysis', 'airo:bulkAnalysis',
 ];
-const isPrivateKey = (key: string) => PRIVATE_KEYS.includes(key) || key.startsWith('watheq:freeVerifyUsed:');
+const isPrivateKey = (key: string) => PRIVATE_KEYS.includes(key) || key.startsWith('watheq:freeVerifyUsed:') || key.startsWith('watheq:assessment-refresh:');
 const VALUE_PREFIX = 'watheq:privateValue:';
 let activeOwner: string | undefined;
 let revision = 0;

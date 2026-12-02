@@ -1,4 +1,5 @@
 name: Watheq incident repair
+run-name: Watheq incident ${{ inputs.issue }}
 on:
   workflow_dispatch:
     inputs:
@@ -9,9 +10,10 @@ on:
       location: {required: false, type: string, default: none}
 permissions: {}
 concurrency:
-  group: watheq-autofix-${{ inputs.issue }}
-  cancel-in-progress: false
+  group: watheq-autofix
+  queue: max
 env:
+  AUTOFIX_ENABLED: ${{ vars.AUTOFIX_ENABLED }}
   ISSUE: ${{ inputs.issue }}
   RELEASE: ${{ inputs.release }}
   SIGNAL: ${{ inputs.signal }}
@@ -25,6 +27,7 @@ jobs:
     outputs:
       new: ${{ steps.claim.outputs.new }}
       known: ${{ steps.revision.outputs.known }}
+      protected: ${{ steps.policy.outputs.protected }}
       base: ${{ steps.revision.outputs.base }}
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +36,17 @@ jobs:
         run: python3 scripts/autofix/incident.py claim
         env:
           GH_TOKEN: ${{ github.token }}
+          AUTOFIX_SENTRY_PROJECT: ${{ vars.AUTOFIX_SENTRY_PROJECT }}
+          AUTOFIX_RESET_AFTER_RUN: ${{ vars.AUTOFIX_RESET_AFTER_RUN }}
+      - id: policy
+        if: steps.claim.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rules=$(gh api "repos/$GITHUB_REPOSITORY/rules/branches/main")
+          if jq -e 'any(.[]; .type == "pull_request")' <<< "$rules"; then
+            echo 'protected=true' >> "$GITHUB_OUTPUT"
+          fi
       - id: revision
         if: steps.claim.outputs.new == 'true'
         run: |
@@ -44,7 +58,7 @@ jobs:
           fi
   repair:
     needs: claim
-    if: needs.claim.outputs.new == 'true' && needs.claim.outputs.known == 'true'
+    if: needs.claim.outputs.new == 'true' && needs.claim.outputs.known == 'true' && needs.claim.outputs.protected == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: autofix
@@ -55,12 +69,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {ref: '${{ needs.claim.outputs.base }}', fetch-depth: 0, persist-credentials: false}
+      - name: Confirm repair remains enabled
+        env:
+          ORIGIN: ${{ vars.AUTOFIX_PRODUCTION_ORIGIN }}
+          PROBE: ${{ secrets.AUTOFIX_PROBE_TOKEN }}
+        run: bash scripts/autofix/check-enabled.sh
       - id: budget
         run: python3 scripts/autofix/incident.py budget
         env:
           OPENROUTER_API_KEY: ${{ secrets.AUTOFIX_OPENROUTER_KEY }}
       - id: agent
-        if: steps.budget.outputs.status == 'ready'
+        if: env.AUTOFIX_ENABLED == 'true' && steps.budget.outputs.status == 'ready'
         run: bash scripts/autofix/repair.sh
         env:
           OPENROUTER_API_KEY: ${{ secrets.AUTOFIX_OPENROUTER_KEY }}
@@ -102,6 +121,7 @@ jobs:
         env:
           BASE_SHA: ${{ needs.claim.outputs.base }}
   publish:
+    if: vars.AUTOFIX_ENABLED == 'true'
     needs: [claim, repair, verify]
     runs-on: ubuntu-latest
     environment: autofix
@@ -114,6 +134,11 @@ jobs:
         with: {ref: '${{ needs.claim.outputs.base }}', persist-credentials: false}
       - uses: actions/download-artifact@v4
         with: {name: '${{ needs.repair.outputs.artifact }}', path: '${{ runner.temp }}/repair'}
+      - name: Confirm publication remains enabled
+        env:
+          ORIGIN: ${{ vars.AUTOFIX_PRODUCTION_ORIGIN }}
+          PROBE: ${{ secrets.AUTOFIX_PROBE_TOKEN }}
+        run: bash scripts/autofix/check-enabled.sh
       - id: publish
         run: bash scripts/autofix/publish.sh
         env:
@@ -121,16 +146,18 @@ jobs:
           BASE_SHA: ${{ needs.claim.outputs.base }}
   report:
     needs: [claim, repair, verify, publish]
-    if: always() && needs.claim.outputs.new == 'true'
+    if: always() && (needs.claim.outputs.new == 'true' || needs.claim.result == 'failure')
     runs-on: ubuntu-latest
     environment: autofix
-    permissions: {contents: read}
+    permissions: {contents: write}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - run: python3 scripts/autofix/incident.py report
         env:
+          GH_TOKEN: ${{ github.token }}
+          SENTRY_COMMENT_TOKEN: ${{ secrets.AUTOFIX_SENTRY_COMMENT_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.AUTOFIX_TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.AUTOFIX_TELEGRAM_CHAT }}
           PR_URL: ${{ needs.publish.outputs.url }}
-          STATUS: ${{ needs.claim.outputs.known != 'true' && 'unknown_release' || needs.publish.outputs.status || (needs.publish.result == 'failure' && 'publication_failed') || (needs.verify.result == 'failure' && 'verification_failed') || needs.repair.outputs.status }}
+          STATUS: ${{ (needs.claim.outputs.protected != 'true' && 'policy_unverified') || needs.claim.outputs.known != 'true' && 'unknown_release' || needs.publish.outputs.status || (needs.publish.result == 'failure' && 'publication_failed') || (needs.verify.result == 'failure' && 'verification_failed') || needs.repair.outputs.status }}

@@ -49,7 +49,10 @@
         "pending": "Optimization is still processing",
         "retrieve": "Check for results",
         "copied": "Support reference copied",
-        "reviewEvidence": "Review your CV evidence",
+        "waitForResults": "Your optimization is still processing. Check for results with the same request.",
+      "recover": "We could not confirm the result. Retry to recover your existing request.",
+      "tryAgain": "The résumé could not be optimized. Try again.",
+      "reviewEvidence": "Review your CV evidence",
         "openCv": "Open my CV",
         "noEvidence": "No suggested rewrite could be traced to your CV. Add a concrete example from your work before trying again. No credits were charged.",
         "copy": "Copy support reference"
