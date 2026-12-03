@@ -342,27 +342,18 @@ export const useResumeStore = create<ResumeState>()(
       },
 
       applyOptimization: (sectionId: string) => {
-        set((state) => ({
-          optimizations: state.optimizations.map((o) => {
-            if (o.sectionId !== sectionId) return o;
-            // Recommendation-only cards (skills/certifications) are advice, never
-            // resume mutations — applying them is a no-op by product rule.
-            if (isRecommendationOnly(o)) {
-              if (import.meta.env.DEV) console.warn(`[ResumeStore] applyOptimization ignored for recommendation-only card ${sectionId}`);
-              return o;
-            }
-            // Dry-run the content match so applied:true always means "this card
-            // genuinely changes the resume". A failed match is recorded (and
-            // recoverable via Refine) instead of silently counting as progress.
-            const mergeable = state.originalResume !== null && canMergeOptimization(o, state.originalResume);
-            if (!mergeable) {
-              if (import.meta.env.DEV) console.warn(`[ResumeStore] applyOptimization: content match failed for ${sectionId} — card not applied`);
-              return { ...o, applied: false, mergeStatus: 'failed' as const };
-            }
-            return { ...o, applied: true, mergeStatus: 'mergeable' as const };
-          }),
-          hasDownloaded: false
-        }));
+        set((state) => {
+          const card = state.optimizations.find(item => item.sectionId === sectionId);
+          if (!card || isRecommendationOnly(card)) return state;
+          const mergeable = !!state.originalResume && canMergeOptimization(card, state.originalResume);
+          return {
+            optimizations: state.optimizations.map(item => item.sectionId === sectionId
+              ? { ...item, applied: mergeable, mergeStatus: mergeable ? 'mergeable' as const : 'failed' as const }
+              : item),
+            showOptimized: mergeable || state.showOptimized,
+            hasDownloaded: false,
+          };
+        });
       },
 
       revertOptimization: (sectionId: string) => {
