@@ -171,3 +171,9 @@ not plan around Tier 2 rescuing them. Reaching those employers is an open proble
 Email digests, saved keyword searches, a pre-filled company roster, and auto-tailoring —
 the last one deliberately: the feed routes into Match, Optimize and Cover Letter, and the
 user applies changes there. Nothing here rewrites a CV on its own.
+
+## Company name discovery
+
+Apply the Elm/Ceer migration followed by the company discovery migration in the target Supabase project. Keep company discovery on a dedicated Tavily Researcher account with pay-as-you-go disabled. Set `TAVILY_API_KEY` for Netlify Functions only. The database reserves at most 900 Basic searches in any 32-day window, which covers a full billing month even when the provider resets mid-month. A missing key or failed reservation leaves existing boards and direct official-link lookup available.
+
+In a preview with the catalogue enabled, confirm the two pilot employers are absent from the target catalogue before searching. Try Mirai through its linked Workable board and ACWA Power through its own careers site. Compare Saudi locations and application links against the official boards. Check that a failed or partial listing never reports zero vacancies, that a duplicate request uses the same lookup, and that regular title search still returns results.

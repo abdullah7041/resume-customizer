@@ -1,6 +1,6 @@
 // Lever v0 postings API: GET, returns a flat JSON array. `createdAt` is epoch-ms.
 
-import { boundDescription, getJson, isPlainToken, stripHtml } from './http.js';
+import { boundDescription, getJson, isPlainToken, readUnpaginatedListing, stripHtml } from './http.js';
 import type { AtsProvider, CompanyRef, FetchOutcome, ProbeResult, RawPosting } from './types.js';
 
 interface LeverJob {
@@ -41,7 +41,7 @@ export const lever: AtsProvider = {
       ),
     }));
 
-    return { ok: true, status: 200, postings: postings.filter((p) => p.externalId && p.title) };
+    return readUnpaginatedListing(postings);
   },
 
   async probe(token: string): Promise<ProbeResult> {

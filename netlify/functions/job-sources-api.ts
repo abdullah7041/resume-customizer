@@ -25,7 +25,7 @@ import { getProvider } from '../lib/ats/index.js';
 import type { AtsSource } from '../lib/ats/types.js';
 import { buildCacheKey, getCached, setCached } from '../lib/redis-cache.js';
 import { extractRequirements } from '../lib/job-requirements.js';
-import { jobRuntime } from '../lib/job-runtime.js';
+import { dispatchCrawl } from '../lib/dispatch-job-crawl.js';
 
 initSentry();
 
@@ -381,26 +381,5 @@ async function dispatchImmediateCrawl(supabase: Supabase, companyId: string, req
   return dispatched;
 }
 
-async function dispatchCrawl(companyIds: string[], rawUrl?: string): Promise<boolean> {
-  if (companyIds.length === 0) return false;
-
-  const secret = process.env.JOB_CRAWL_SECRET;
-  const siteUrl = jobRuntime(rawUrl).origin;
-  if (!secret || !siteUrl) return false;
-
-  try {
-    const response = await fetch(`${siteUrl}/.netlify/functions/crawl-jobs-background`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-watheq-crawl-secret': secret },
-      body: JSON.stringify({ companyIds }),
-      signal: AbortSignal.timeout(8000),
-      redirect: 'error',
-    });
-    return response.ok || response.status === 202;
-  } catch (error) {
-    console.warn('[JobSources] Immediate crawl handoff failed:', summarizeErrorForLog(error));
-    return false;
-  }
-}
 
 export const handler = withRateLimit('job-sources-api', baseHandler);

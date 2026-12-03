@@ -5,6 +5,7 @@ export class AiContractError extends Error {
     status = 502,
     retryable = true,
     cause = undefined,
+    validationCodes = undefined,
   } = {}) {
     super(message);
     this.name = 'AiContractError';
@@ -12,6 +13,7 @@ export class AiContractError extends Error {
     this.code = code;
     this.status = status;
     this.retryable = retryable;
+    if (validationCodes) this.validationCodes = validationCodes;
     if (cause) this.cause = cause;
   }
 }

@@ -44,6 +44,7 @@ export const workable: AtsProvider = {
     const collected: WorkableJob[] = [];
     let cursor: string | undefined;
     let pages = 0;
+    let total: number | undefined;
 
     do {
       const response = await postJson(listUrl(ref.token), cursor ? { token: cursor } : {});
@@ -56,6 +57,7 @@ export const workable: AtsProvider = {
         return { ok: false, status: 200, postings: [], error: 'unexpected workable payload' };
       }
 
+      if (pages === 0 && Number.isSafeInteger(page.total)) total = page.total;
       collected.push(...page.results);
       cursor = page.nextPage;
       pages += 1;
@@ -74,7 +76,10 @@ export const workable: AtsProvider = {
       description: descriptions.get(String(job.shortcode ?? '')) ?? '',
     }));
 
-    return { ok: true, status: 200, postings: postings.filter((p) => p.externalId && p.title) };
+    const valid = postings.filter(p => p.externalId && p.title && p.applyUrl);
+    return { ok: true, status: 200, postings: valid,
+      completeListing: !cursor && valid.length === collected.length && (total === undefined || total === valid.length)
+        && new Set(valid.map(p => p.externalId)).size === valid.length };
   },
 
   async probe(token: string): Promise<ProbeResult> {

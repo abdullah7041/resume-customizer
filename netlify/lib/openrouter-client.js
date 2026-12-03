@@ -196,6 +196,7 @@ async function callOpenRouterDirect(modelType, model, messages, jsonSchema, opti
     requestBody.response_format = { type: 'json_object' };
   } else if (jsonSchema) {
     const convertedSchema = convertGoogleSchemaToOpenRouter(jsonSchema);
+    if (options.requireSchemaSupport === true) requestBody.provider = { require_parameters: true };
     requestBody.response_format = {
       type: 'json_schema',
       json_schema: {

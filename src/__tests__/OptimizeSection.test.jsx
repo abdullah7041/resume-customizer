@@ -346,6 +346,38 @@ describe('OptimizeSection', () => {
         expect(report.snapshots).toEqual({ resumeText, jobDescription });
         expect(report.requirements[0]).toMatchObject({ status: 'candidate_associated', evidence: source });
     });
+    it('refreshes the edited CV through Match and retries with the same request ID', async () => {
+        const priorText = 'Built reports.';
+        const editedText = 'Built reports and reviewed metrics.';
+        const jobDescription = 'Build reports.';
+        const context = await createAssessmentContext({ resumeText: priorText, jobDescription, language: 'en',
+            kind: 'optimize', isOptimized: false, rubricVersion: 'optimize-v1' });
+        mockStoreState.optimizeRun = { status: 'succeeded', data: { evidenceSources: [] },
+            assessment: { context, jobSnapshot: jobDescription, requestId: 'prior', createdAt: '2026-12-02', result: {} } };
+        mockAnalyzeResumeWithAI.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce({ score: 81 });
+        const onOptimize = vi.fn();
+        renderWithProviders(<OptimizeSection resumeText={editedText} jobDescription={jobDescription} assessmentCurrent={false} onOptimize={onOptimize} />);
+        fireEvent.click(screen.getByRole('button', { name: /evidenceReport.refresh ·/ }));
+        fireEvent.click(await screen.findByRole('button', { name: /evidenceReport.refreshRetry/ }));
+        expect(await screen.findByText('export.evidenceReport.refreshedScore')).toBeInTheDocument();
+        expect(mockAnalyzeResumeWithAI.mock.calls[0].slice(0, 3)).toEqual([editedText, jobDescription, 'en']);
+        expect(mockAnalyzeResumeWithAI.mock.calls[0][3].refreshRequestId).toEqual(mockAnalyzeResumeWithAI.mock.calls[1][3].refreshRequestId);
+        expect(onOptimize).not.toHaveBeenCalled();
+        expect(mockSetOptimizations).not.toHaveBeenCalled();
+    });
+    it('discards a refresh result if the job changes in flight', async () => {
+        const resumeText = 'Built automated reporting.';
+        let finish;
+        mockAnalyzeResumeWithAI.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        mockStoreState.optimizeRun = { status: 'succeeded' };
+        const { rerender } = renderWithProviders(<OptimizeSection resumeText={resumeText} jobDescription="Old role" assessmentCurrent={false} />);
+        fireEvent.click(screen.getByRole('button', { name: /evidenceReport.refresh ·/ }));
+        await waitFor(() => expect(finish).toBeTypeOf('function'));
+        rerender(<DirectionProvider><OptimizeSection resumeText={resumeText} jobDescription="New role" assessmentCurrent={false} /></DirectionProvider>);
+        finish({ score: 99 });
+        await screen.findByRole('button', { name: /evidenceReport.refresh ·/ });
+        expect(screen.queryByText('export.evidenceReport.refreshedScore')).not.toBeInTheDocument();
+    });
     it('opens only export-blocking applied review cards', async () => {
         mockStoreState.optimizations = [
             { sectionId: 's-0', sectionType: 'summary', original: 'First original', optimized: 'First proposal', applied: true },

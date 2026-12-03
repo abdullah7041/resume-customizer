@@ -44,12 +44,15 @@ export async function executeAiContract(contractId, input, options = {}) {
   });
   const callOptions = buildCallOptions(contract, options);
 
-  try {
+  const optimize = contractId === 'optimize' || contractId === 'optimize_stream';
+  const start = Date.now();
+  const requestOptions = optimize ? { ...callOptions, requireSchemaSupport: true } : callOptions;
+  const execute = async (requestMessages, timeoutMs) => {
     const response = await callOpenRouter(
       contract.modelType,
-      messages,
+      requestMessages,
       contract.jsonSchema,
-      callOptions,
+      { ...requestOptions, timeoutMs },
     );
     const text = typeof response === 'string' ? response : response?.text;
     const parsed = parseAiJson(text, contractId);
@@ -57,8 +60,8 @@ export async function executeAiContract(contractId, input, options = {}) {
     if (!validation.success) {
       console.warn(`[AI Contract:${contractId}] Output validation failed:`, {
         issues: validation.error.issues.map(issue => ({
-          path: issue.path.join('.'),
-          message: issue.message,
+          field: Object.hasOwn(contract.jsonSchema.properties ?? {}, issue.path[0]) ? issue.path[0] : 'root',
+          code: issue.code,
         })),
       });
       throw new AiContractError('AI response did not match the expected contract.', {
@@ -67,6 +70,7 @@ export async function executeAiContract(contractId, input, options = {}) {
         status: 502,
         retryable: true,
         cause: validation.error,
+        validationCodes: [...new Set(validation.error.issues.map(issue => issue.code))],
       });
     }
     const data = contract.transform
@@ -78,6 +82,19 @@ export async function executeAiContract(contractId, input, options = {}) {
         metadata: typeof response === 'object' ? response.metadata ?? null : null,
       }
       : data;
+  };
+  try {
+    try {
+      return await execute(messages, callOptions.timeoutMs);
+    } catch (error) {
+      const remaining = callOptions.timeoutMs - (Date.now() - start);
+      const invalidOutput = error.validationCodes || ['AI_CONTRACT_JSON_PARSE_FAILED', 'AI_CONTRACT_NON_TEXT_RESPONSE'].includes(error.code);
+      if (!optimize || options.retryValidation === false || !invalidOutput || remaining < 10000) throw error;
+      return await execute([...messages, {
+        role: 'user',
+        content: 'Return a complete JSON object conforming to the response schema. Check required fields and value types. Keep every edit grounded in the supplied evidence. Omit unsupported edits.',
+      }], remaining);
+    }
   } catch (error) {
     if (error instanceof AiContractError) throw error;
     if (error?.name === 'TimeoutError' || error?.status === 504) throw error;

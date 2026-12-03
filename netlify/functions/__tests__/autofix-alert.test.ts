@@ -5,6 +5,7 @@ import { handler, incidentInputs } from '../autofix-alert.js';
 const event = { project: 18, issue_id: '123', release: 'b'.repeat(40), message: 'private CV',
   tags: [['environment','production'],['watheq.origin','browser'],['watheq.outcome','pdf_raster_only']] };
 const send = async (data = event, signed = true) => {
+  if (process.env.AUTOFIX_ENABLED === undefined) vi.stubEnv('AUTOFIX_ENABLED','true');
   vi.stubEnv('AUTOFIX_SENTRY_SECRET','secret'); vi.stubEnv('AUTOFIX_SENTRY_PROJECT','18');
   vi.stubEnv('AUTOFIX_DISPATCH_TOKEN','dispatch'); vi.stubEnv('AUTOFIX_REPOSITORY','owner/repo');
   const body = Buffer.from(JSON.stringify({action:'triggered',data:{event:data}}));
@@ -40,4 +41,12 @@ it('rejects invalid signatures, foreign projects, previews and scheduled failure
 it('retains Sentry retry semantics when dispatch fails', async () => {
   vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:false}));
   expect(await send()).toMatchObject({statusCode:503});
+});
+
+it('does not dispatch when the kill switch is off', async () => {
+  vi.stubEnv('AUTOFIX_ENABLED', 'false');
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  expect(await send()).toMatchObject({statusCode:204});
+  expect(fetch).not.toHaveBeenCalled();
 });

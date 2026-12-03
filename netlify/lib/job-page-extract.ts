@@ -168,6 +168,36 @@ function findBalancedElementEnd(
   return null;
 }
 
+/** Read a known JobPosting microdata wrapper without clipping nested rich text. */
+export function extractJobPostingMicrodata(html: string) {
+  const fields: Record<string, string> = {};
+  const scanner = createTagScanner();
+  let wrapper: RegExpExecArray | null;
+  while ((wrapper = scanner.exec(html)) !== null) {
+    if (/^https?:\/\/schema\.org\/JobPosting$/.test(parseOpeningTagAttributes(wrapper[0]).get('itemtype') ?? '')) break;
+  }
+  if (!wrapper) return null;
+  const end = findBalancedElementEnd(html, wrapper);
+  if (end === null) return null;
+  let item: RegExpExecArray | null;
+  while ((item = scanner.exec(html)) !== null && item.index < end) {
+    const attributes = parseOpeningTagAttributes(item[0]);
+    const key = attributes.get('itemprop');
+    if (!key || !['title', 'description', 'datePosted', 'addressLocality', 'addressCountry', 'streetAddress'].includes(key)) continue;
+    if (item[1].toLowerCase() === 'meta') {
+      fields[key] = decodeHtmlEntities(attributes.get('content') ?? '');
+    } else {
+      const endOfField = findBalancedElementEnd(html, item);
+      if (endOfField && endOfField <= end) fields[key] = htmlToText(html.slice(item.index, endOfField));
+    }
+  }
+  if (!fields.title || !fields.description) return null;
+  return {
+    title: fields.title, description: fields.description, datePosted: fields.datePosted,
+    location: fields.streetAddress || [fields.addressLocality, fields.addressCountry].filter(Boolean).join(', '),
+  };
+}
+
 function removeMatchingElementBlocks(
   html: string,
   matchesOpeningTag: (tagName: string, openingTag: string) => boolean,

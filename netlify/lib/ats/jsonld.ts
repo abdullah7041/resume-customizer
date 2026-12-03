@@ -1,3 +1,4 @@
+import { decodeHtmlEntities, extractJobPostingMicrodata } from '../job-page-extract.js';
 import { publication } from './publication.js';
 // Tier 2: the company's own careers site.
 //
@@ -10,8 +11,8 @@ import { publication } from './publication.js';
 // Closure is NOT trusted from this source. An API returning an empty array means
 // the board is empty; a careers page returning no JSON-LD usually means a layout
 // change, a bot wall, or a rendering path we did not follow. Treating that as
-// "every role closed" would wipe a company's feed on a template tweak, so
-// `closureSignal` is 'untrusted' and the crawler skips reconciliation.
+// "every role closed" would wipe a company's feed on a template tweak. Only
+// an explicit count verified against a supported listing can prove completeness.
 
 import { safeFetch, SafeFetchError, assertPublicHttpUrl } from '../safe-fetch.js';
 import { boundDescription, stripHtml } from './http.js';
@@ -121,7 +122,12 @@ function toPosting(node: JsonLdNode, pageUrl: string): RawPosting | null {
   const title = (node.title ?? '').trim();
   if (!title) return null;
 
-  const applyUrl = node.url ?? pageUrl;
+  let applyUrl: string;
+  try {
+    const address = new URL(node.url ?? pageUrl, pageUrl);
+    if (address.protocol !== 'https:' || address.origin !== new URL(pageUrl).origin) return null;
+    applyUrl = address.href;
+  } catch { return null; }
   const externalId = readIdentifier(node) || applyUrl;
 
   return {
@@ -154,7 +160,7 @@ function candidateLinks(html: string, pageUrl: string): string[] {
   let match = HREF.exec(html);
   while (match !== null && links.length < MAX_FOLLOWED_LINKS) {
     try {
-      const resolved = new URL(match[1], base);
+      const resolved = new URL(decodeHtmlEntities(match[1]), base);
       if (
         resolved.origin === base.origin &&
         POSTING_PATH.test(resolved.pathname) &&
@@ -172,11 +178,62 @@ function candidateLinks(html: string, pageUrl: string): string[] {
   return links;
 }
 
+const reviewedListings = new Set([
+  'https://career.elm.sa/search/?q=',
+  'https://jobs.ceermotors.com/search/?q=',
+]);
+
+export function readReviewedListing(html: string, board: string) {
+  const urls = new Set<string>();
+  for (const [, path] of html.matchAll(/href=["'](\/(?:[a-z0-9-]+\/)?job\/[^"'<>\s]+\/\d+\/)["']/gi)) {
+    const url = new URL(path, board);
+    if (url.origin === new URL(board).origin) urls.add(url.href);
+  }
+  const total = html.match(/class="paginationLabel"[^>]*>\s*Results\s*<b>[^<]+<\/b>\s*of\s*<b>(\d+)<\/b>/i);
+  if (total) return { urls: [...urls], total: Number(total[1]) };
+  if (!urls.size && /id="noresults"/.test(html) && /There are currently no open positions matching/.test(html)) return { urls: [], total: 0 };
+  return null;
+}
+
+async function fetchReviewedListing(board: string, html: string, limit = 50): Promise<FetchOutcome> {
+  const failure = { ok: false, status: 200, postings: [], error: 'incomplete reviewed career listing' };
+  const first = readReviewedListing(html, board);
+  if (!first || first.total > limit) return failure;
+  const urls = new Set(first.urls);
+  for (let offset = urls.size; offset > 0 && offset < first.total; offset = urls.size) {
+    const next = new URL(board);
+    next.searchParams.set('startrow', String(offset));
+    const page = await fetchPage(next.href);
+    const list = page && readReviewedListing(page, board);
+    if (!list || list.total !== first.total) return failure;
+    list.urls.forEach(url => urls.add(url));
+    if (urls.size === offset) return failure;
+  }
+  if (urls.size !== first.total) return failure;
+  const postings: RawPosting[] = [];
+  const links = [...urls];
+  for (let start = 0; start < links.length; start += FOLLOW_CONCURRENCY) {
+    const batch = links.slice(start, start + FOLLOW_CONCURRENCY);
+    const details = await Promise.all(batch.map(async link => {
+      const page = await fetchPage(link);
+      const node = page && extractStructuredData(page)[0];
+      const microdata = page && !node ? extractJobPostingMicrodata(page) : null;
+      const posting = node ? toPosting(node, link) : microdata ? {
+        ...publication(microdata.datePosted), title: microdata.title, location: microdata.location,
+        description: boundDescription(microdata.description),
+      } : null;
+      return posting ? { ...posting, externalId: new URL(link).pathname.match(/(\d+)\/$/)![1], applyUrl: link } : null;
+    }));
+    for (const detail of details) {
+      if (!detail) return failure;
+      postings.push(detail);
+    }
+  }
+  return { ok: true, status: 200, postings, completeListing: true };
+}
+
 export const jsonld: AtsProvider = {
   source: 'jsonld',
-
-  // Closure is never inferred from this source — see the note at the top.
-  closureSignal: 'untrusted',
 
   isValidToken(token: string): boolean {
     try {
@@ -197,6 +254,17 @@ export const jsonld: AtsProvider = {
       return { ok: false, status: null, postings: [], error: 'careers page unreachable' };
     }
 
+    if (reviewedListings.has(ref.token)) return fetchReviewedListing(ref.token, html);
+    // A publisher's explicit unfiltered result count can prove completeness on
+    // the standard career portal. A bare empty or limited page cannot do so.
+    const boardUrl = new URL(ref.token);
+    if (/^\/(?:[^/]+\/)?search\/?$/.test(boardUrl.pathname)
+        && [...boardUrl.searchParams].every(([name, value]) => name === 'q' && !value)
+        && readReviewedListing(html, ref.token)) {
+      const full = await fetchReviewedListing(ref.token, html, 100);
+      if (full.ok) return full;
+    }
+
     const postings: RawPosting[] = [];
     const seenIds = new Set<string>();
 
@@ -208,7 +276,19 @@ export const jsonld: AtsProvider = {
       }
     };
 
-    for (const node of extractStructuredData(html)) push(node, ref.token);
+    function readPostings(content: string, pageUrl: string) {
+      const nodes = extractStructuredData(content);
+      for (const node of nodes) push(node, pageUrl);
+      if (!nodes.length) {
+        const posting = extractJobPostingMicrodata(content);
+        if (posting && !seenIds.has(pageUrl)) {
+          seenIds.add(pageUrl);
+          postings.push({ externalId: pageUrl, title: posting.title, location: posting.location, applyUrl: pageUrl,
+            ...publication(posting.datePosted), description: boundDescription(posting.description) });
+        }
+      }
+    }
+    readPostings(html, ref.token);
 
     // Most sites publish JobPosting on the posting page, not the index, so follow a
     // bounded set of same-origin links when the listing itself carried nothing.
@@ -219,7 +299,7 @@ export const jsonld: AtsProvider = {
         const pages = await Promise.all(batch.map((link) => fetchPage(link)));
         pages.forEach((page, offset) => {
           if (!page) return;
-          for (const node of extractStructuredData(page)) push(node, batch[offset]);
+          readPostings(page, batch[offset]);
         });
       }
     }

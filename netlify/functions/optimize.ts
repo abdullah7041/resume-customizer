@@ -220,6 +220,7 @@ export const runOptimization = async (event: HandlerEvent, deploy?: { context: s
         userRef: user?.id || null,
         jdFingerprint: createHash('sha256').update(jobText).digest('hex').slice(0, 16),
         evidenceSources,
+        retryValidation: Boolean(event.headers['x-watheq-operation-id']),
       },
     );
 
@@ -420,7 +421,7 @@ export const runOptimization = async (event: HandlerEvent, deploy?: { context: s
     const isTimeout = errorDetails?.name === 'TimeoutError' || errorDetails?.status === 504;
     const status = isTimeout ? 504 : (errorDetails?.status === 422 || errorDetails?.status === 502 || errorDetails?.status === 503) ? errorDetails.status : 500;
     const code = publicOptimizeCode(errorDetails?.code, isTimeout);
-    const diagnostic = { function: 'optimize', stage, status, code, evidenceFailures,
+    const diagnostic = { function: 'optimize', stage, status, code, evidenceFailures, validationCodes: (error as { validationCodes?: string[] })?.validationCodes,
       operationId: event.headers['x-watheq-operation-id'], deployContext: deploy?.context, deployId: deploy?.id,
       recovery: billingStateUnknown ? 'reconciliation' : 'before-charge' };
     console.error('[optimize] Operation failed', diagnostic);

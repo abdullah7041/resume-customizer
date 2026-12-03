@@ -2,6 +2,18 @@
 // FetchOutcome with ok:false, because the crawler must be able to tell "the board
 // said nothing" apart from "the board could not be reached".
 
+import type { FetchOutcome, RawPosting } from './types.js';
+
+export function readUnpaginatedListing(rows: RawPosting[], expected = rows.length): FetchOutcome {
+  const valid = new Map<string, RawPosting>();
+  for (const posting of rows) {
+    if (posting.externalId && posting.title && /^https:\/\//i.test(posting.applyUrl)) {
+      valid.set(posting.externalId, posting);
+    }
+  }
+  return { ok: true, status: 200, postings: [...valid.values()], completeListing: valid.size === rows.length && valid.size === expected };
+}
+
 const DEFAULT_TIMEOUT_MS = 12000;
 const MAX_BYTES = 4 * 1024 * 1024;
 const RETRY_DELAY_MS = 800;

@@ -48,6 +48,7 @@ import { GuestValidationPrompt } from '@/components/Feedback/GuestValidationProm
 import { createAssessmentContext } from '@/lib/match/assessmentContext';
 import { FEATURE_COSTS } from '@/types/credits';
 import { CandidateEvidenceReport } from '@/components/sections/optimize/CandidateEvidenceReport';
+import type { AssessmentRecord } from '@/types/assessment';
 import type { CachedAnalysis } from '@/types/templates';
 import type { EditEvidence, EvidenceInputOmissions, EvidenceSource } from '@/types/optimization-evidence';
 
@@ -259,6 +260,51 @@ export function OptimizeSection({
   const resumeText = propResumeText || parsedResumeText;
   const jobDescription = propJobDescription ?? (typeof window !== 'undefined' ? getCompatibleStorageItem(LAST_JOB_KEY) || '' : '');
   const hasResume = Boolean(originalResume || resumeText);
+  const showingEdits = useResumeStore(state => state.showOptimized);
+  const isSaudiNational = useResumeStore(state => state.isSaudiNational);
+  const assessmentText = useMemo(() => {
+    if (!showingEdits || !originalResume) return resumeText ?? '';
+    return formatResumeToText(mergeOptimizedResume(originalResume, storeOptimizations, { isSaudiNational }).resume);
+  }, [showingEdits, originalResume, resumeText, storeOptimizations, isSaudiNational]);
+  const refreshKey = JSON.stringify([assessmentText, jobDescription, i18n.language, showingEdits, variantRestoreNonce, getPrivateSessionRevision()]);
+  const latestRefreshKey = useRef(refreshKey);
+  latestRefreshKey.current = refreshKey;
+  const refreshing = useRef(false);
+  const [refreshBusy, setRefreshBusy] = useState(false);
+  const [refreshFailure, setRefreshFailure] = useState<string | null>(null);
+  const [refreshed, setRefreshed] = useState<{ key: string; record: AssessmentRecord<{ score: number }> } | null>(null);
+  const refreshRecord = refreshed?.key === refreshKey ? refreshed.record : null;
+
+  async function refreshAssessment() {
+    if (refreshing.current || !assessmentText.trim() || !jobDescription.trim()) return;
+    refreshing.current = true;
+    setRefreshBusy(true);
+    setRefreshFailure(null);
+    const session = getPrivateSessionRevision();
+    const current = () => mounted.current && refreshKey === latestRefreshKey.current && session === getPrivateSessionRevision();
+    try {
+      const context = await createAssessmentContext({
+        resumeText: assessmentText, jobDescription, language: isArabic ? 'ar' : 'en',
+        kind: 'match', isOptimized: showingEdits, rubricVersion: 'match-v1',
+      });
+      if (!current()) return;
+      const pendingKey = `watheq:assessment-refresh:${context.resumeFingerprint}:${context.jobFingerprint}:${context.language}`;
+      const requestId = privateStorage.getItem(pendingKey) ?? crypto.randomUUID();
+      privateStorage.setItem(pendingKey, requestId);
+      const result = await analyzeResumeWithAI(assessmentText, jobDescription, context.language, {
+        mode: 'verify', freePreview: isGuestMode, refreshRequestId: requestId,
+      });
+      if (!current()) return;
+      privateStorage.removeItem(pendingKey);
+      setRefreshed({ key: refreshKey, record: { context, requestId, jobSnapshot: jobDescription,
+        createdAt: new Date().toISOString(), result: { score: result.score } } });
+    } catch {
+      if (current()) setRefreshFailure(refreshKey);
+    } finally {
+      refreshing.current = false;
+      if (mounted.current) setRefreshBusy(false);
+    }
+  }
   const optimizationMetrics = useMemo(() => assessmentCurrent ? storedOptimizationMetrics : ({
     ...storedOptimizationMetrics,
     beforeScore: null, afterScore: null, improvement: null,
@@ -1154,11 +1200,13 @@ export function OptimizeSection({
 
   return (
     <div className="space-y-6">
-      {(optimizeRun?.assessment || optimizeRun?.status === 'succeeded') && <CandidateEvidenceReport resumeText={resumeText ?? ''} jobDescription={jobDescription}
-        language={isArabic ? 'ar' : 'en'} assessmentCurrent={assessmentCurrent} run={optimizeRun}
-        sources={evidenceData?.evidenceSources ?? []} cards={optimizations ?? []} omissions={omissions}
-        onRefresh={handleGenerate} refreshDisabled={isBusy || !hasResume || !jobDescription.trim() || creditsLoading}
-        refreshCost={isGuestMode && hasFreePreviewRun() ? 0 : FEATURE_COSTS.optimize} />}
+      {(optimizeRun?.assessment || optimizeRun?.status === 'succeeded') && <CandidateEvidenceReport resumeText={refreshRecord ? assessmentText : resumeText ?? ''} jobDescription={jobDescription}
+        language={isArabic ? 'ar' : 'en'} assessmentCurrent={Boolean(refreshRecord) || (assessmentCurrent && assessmentText === (resumeText ?? ''))} run={optimizeRun}
+        refreshedAssessment={refreshRecord}
+        sources={refreshRecord ? evidenceSources : evidenceData?.evidenceSources ?? []} cards={optimizations ?? []} omissions={refreshRecord ? undefined : omissions}
+        onRefresh={() => void refreshAssessment()} refreshDisabled={refreshBusy || isBusy || !assessmentText.trim() || !jobDescription.trim() || creditsLoading}
+        refreshBusy={refreshBusy} refreshFailed={refreshFailure === refreshKey}
+        refreshCost={isGuestMode ? 0 : FEATURE_COSTS.ai_match} />}
       {omissions && (omissions.resumeCharacters !== 0 || omissions.clarificationCharacters !== 0) && (
         <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-950 dark:text-amber-100">
           {t('optimization.inputOmitted', { defaultValue: 'Some supplied input was omitted before analysis: {{resume}} resume characters and {{clarifications}} answer characters. The suggestions did not evaluate that omitted text.',

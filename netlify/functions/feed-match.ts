@@ -49,21 +49,22 @@ export const handler: Handler = async (event) => {
       .eq('user_id', user.id);
     if (trackedError) return failure(503, 'service_unavailable', 'Could not verify followed companies');
     const companyIds = (tracked ?? []).map((row: { company_id: string }) => row.company_id);
-    if (process.env.JOB_CATALOGUE_ENABLED === 'true') {
-      const catalogue = await supabase.from('ats_companies').select('id').eq('catalog_enabled', true);
-      if (catalogue.error) return failure(503, 'service_unavailable', 'Could not read employer catalogue');
-      companyIds.push(...(catalogue.data ?? []).map((row: { id: string }) => row.id));
-    }
-    if (!companyIds.length) return failure(404, 'posting_not_found', 'Posting not found');
+    const catalogueEnabled = process.env.JOB_CATALOGUE_ENABLED === 'true';
+    if (!catalogueEnabled && !companyIds.length) return failure(404, 'posting_not_found', 'Posting not found');
 
-    const { data: posting, error: postingError } = await supabase
-      .from('job_postings')
-      .select('id, description')
-      .eq('id', parsed.data.postingId)
-      .in('company_id', companyIds)
-      .is('closed_at', null)
-      .maybeSingle();
+    let postings = supabase.from('job_postings').select('id, company_id, description')
+      .eq('id', parsed.data.postingId).is('closed_at', null);
+    if (!catalogueEnabled) postings = postings.in('company_id', companyIds);
+    const { data: posting, error: postingError } = await postings.maybeSingle();
     if (postingError) return failure(503, 'service_unavailable', 'Could not load posting');
+    if (!posting) return failure(404, 'posting_not_found', 'Posting not found');
+    if (catalogueEnabled && !companyIds.includes(posting.company_id)) {
+      const employer = await supabase.from('ats_companies').select('catalog_enabled, board_verified_at, company_search_names')
+        .eq('id', posting.company_id).maybeSingle();
+      if (employer.error) return failure(503, 'service_unavailable', 'Could not read employer catalogue');
+      if (!employer.data?.catalog_enabled && !(employer.data?.board_verified_at && employer.data.company_search_names?.length))
+        return failure(404, 'posting_not_found', 'Posting not found');
+    }
     const description = typeof posting?.description === 'string' ? posting.description : '';
     const jobText = description.trim();
     if (!jobText) return failure(422, 'missing_description', 'This posting has no complete job description to verify.');

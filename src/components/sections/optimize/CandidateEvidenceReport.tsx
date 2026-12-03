@@ -9,23 +9,26 @@ type Props = Omit<EvidenceReportInput, 'requirements' | 'includedClarificationId
   onRefresh?: () => void;
   refreshCost?: number;
   refreshDisabled?: boolean;
+  refreshBusy?: boolean;
+  refreshFailed?: boolean;
 };
 type Row = RequirementSelection & { id: number; reviewed: boolean };
 const control = 'min-h-11 rounded-lg border border-line px-3 py-2 text-sm font-medium disabled:opacity-50';
 const field = 'mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-line bg-background p-2 text-ink';
 
-export function CandidateEvidenceReport({ onRefresh, refreshCost, refreshDisabled, ...input }: Props) {
+export function CandidateEvidenceReport({ onRefresh, refreshCost, refreshDisabled, refreshBusy, refreshFailed, ...input }: Props) {
   const { t } = useTranslation();
-  const current = input.assessmentCurrent && input.run?.status === 'succeeded' && input.run.assessment?.jobSnapshot === input.jobDescription;
-  const identity = JSON.stringify([input.run?.assessment?.context.key, input.run?.assessment?.requestId, input.resumeText, input.jobDescription, input.language]);
+  const assessment = input.refreshedAssessment ?? input.run?.assessment;
+  const current = input.assessmentCurrent && input.run?.status === 'succeeded' && assessment?.jobSnapshot === input.jobDescription;
+  const identity = JSON.stringify([assessment?.context.key, assessment?.requestId, input.resumeText, input.jobDescription, input.language]);
   return <details className="rounded-xl border border-line bg-surface p-4 text-ink sm:p-5">
     <summary className="min-h-11 cursor-pointer font-semibold">{t('export.evidenceReport.title')}</summary>
-    {current ? <ReviewPanel key={identity} {...input} /> : <div className="space-y-3">
-      <p role="note" className="text-sm">{t('export.evidenceReport.historical')}</p>
-      {onRefresh && <button type="button" disabled={refreshDisabled} className={control} onClick={onRefresh}>
-        {t('export.evidenceReport.refresh')} · {refreshCost === 0 ? t('export.evidenceReport.free') : t('export.evidenceReport.cost', { count: refreshCost })}
-      </button>}
-    </div>}
+    {current ? <ReviewPanel key={identity} {...input} /> : <p role="note" className="text-sm">{t('export.evidenceReport.historical')}</p>}
+    {input.refreshedAssessment && current && <p role="status">{t('export.evidenceReport.refreshedScore', { score: input.refreshedAssessment.result.score })}</p>}
+    {refreshFailed && <p role="alert">{t('export.evidenceReport.refreshFailed')}</p>}
+    {onRefresh && (!current || refreshFailed || refreshBusy) && <button type="button" disabled={refreshDisabled} className={control} onClick={onRefresh}>
+      {refreshBusy ? t('export.evidenceReport.refreshBusy') : <>{t(refreshFailed ? 'export.evidenceReport.refreshRetry' : 'export.evidenceReport.refresh')} · {refreshCost === 0 ? t('export.evidenceReport.free') : t('export.evidenceReport.cost', { count: refreshCost })}</>}
+    </button>}
   </details>;
 }
 

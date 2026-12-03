@@ -9,7 +9,7 @@ import { publication } from './publication.js';
 // `content=true` returns every description in the list call, which is why the
 // description costs one request per company here rather than one per job.
 
-import { boundDescription, getJson, isPlainToken, stripHtml } from './http.js';
+import { boundDescription, getJson, isPlainToken, readUnpaginatedListing, stripHtml } from './http.js';
 import type { AtsProvider, CompanyRef, FetchOutcome, ProbeResult, RawPosting } from './types.js';
 
 interface GreenhouseJob {
@@ -36,7 +36,8 @@ export const greenhouse: AtsProvider = {
       return { ok: false, status: response.status, postings: [], error: response.error, ...(response.retryAt ? { retryAt: response.retryAt } : {}) };
     }
 
-    const jobs = (response.body as { jobs?: GreenhouseJob[] })?.jobs;
+    const body = response.body as { jobs?: GreenhouseJob[]; meta?: { total?: number } };
+    const jobs = body?.jobs;
     if (!Array.isArray(jobs)) {
       return { ok: false, status: 200, postings: [], error: 'unexpected greenhouse payload' };
     }
@@ -50,7 +51,7 @@ export const greenhouse: AtsProvider = {
       description: boundDescription(stripHtml(job.content ?? '')),
     }));
 
-    return { ok: true, status: 200, postings: postings.filter((p) => p.externalId && p.title) };
+    return readUnpaginatedListing(postings, body.meta?.total);
   },
 
   async probe(token: string): Promise<ProbeResult> {

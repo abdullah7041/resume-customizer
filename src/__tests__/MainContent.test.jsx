@@ -1506,7 +1506,7 @@ describe("MainContent resume parsing", () => {
     }
     await waitFor(() => expect(screen.getByTestId('optimization-handler-status')).toHaveTextContent('empty'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('alert', { name: 'Optimization failed' })).toHaveTextContent('Could not optimize this resume');
+    expect(screen.getByRole('alert', { name: 'Optimization failed' })).toHaveTextContent('The résumé could not be optimized. Try again.');
     expect(optimizeResumeStreamMock).toHaveBeenCalledTimes(1);
     expect(optimizeResumeMock).not.toHaveBeenCalled();
 

@@ -1,6 +1,7 @@
 import type { Handler } from '@netlify/functions';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
+import { autofixProbeStatus } from '../lib/autofix-probe.js';
 import signals from '../../src/types/autofix-signals.json';
 
 const alert = z.object({
@@ -19,6 +20,8 @@ const alert = z.object({
   }) }),
 });
 
+const supportedFunctions = new Set(['ai-match', 'optimize', 'optimize-background', 'optimize-dispatch', 'job-search', 'feed-match', 'generate-pdf']);
+const supportedBrowser = new Set(['analyzeResumeWithAI', 'optimizeResume', 'optimize', 'pdf-extract', 'refresh-assessment']);
 const errorTypes = new Set(['TypeError', 'ReferenceError', 'RangeError', 'SyntaxError', 'AbortError', 'TimeoutError']);
 
 export function incidentInputs(body: unknown, project: string) {
@@ -33,8 +36,10 @@ export function incidentInputs(body: unknown, project: string) {
   const feature = tags.api_function ?? tags.feature ?? tags.area ?? tags.stage;
   let signal: string;
   if (origin === 'browser') {
-    signal = signals.outcomes.includes(outcome) ? outcome : signals.browser.includes(feature) ? feature : 'browser_error';
-  } else if (origin === 'user-function' && signals.functions.includes(fn)) {
+    if (signals.outcomes.includes(outcome)) signal = outcome;
+    else if (supportedBrowser.has(feature)) signal = feature;
+    else return null;
+  } else if (origin === 'user-function' && supportedFunctions.has(fn)) {
     signal = fn;
   } else return null;
   const release = event.release ?? tags.release ?? '';
@@ -57,10 +62,30 @@ export function incidentInputs(body: unknown, project: string) {
 
 export const handler: Handler = async event => {
   const reply = (statusCode: number) => ({ statusCode, body: '' });
-  if (event.httpMethod !== 'POST') return reply(405);
   const { AUTOFIX_SENTRY_SECRET: secret, AUTOFIX_SENTRY_PROJECT: project,
     AUTOFIX_DISPATCH_TOKEN: token, AUTOFIX_REPOSITORY: repo } = process.env;
-  if (!secret || !project || !token || !repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return reply(503);
+  const enabled = process.env.AUTOFIX_ENABLED === 'true';
+  const configured = Boolean(secret && project && token && repo && /^[\w.-]+\/[\w.-]+$/.test(repo));
+  if (event.httpMethod === 'GET') {
+    if (autofixProbeStatus(event.headers['x-watheq-autofix-probe']) !== 'authorized') return reply(404);
+    if (!enabled) return reply(423);
+    if (!configured) return reply(503);
+    try {
+      const response = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/autofix.yml`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
+        signal: AbortSignal.timeout(5000),
+      });
+      return reply(response.ok ? 200 : 503);
+    } catch {
+      return reply(503);
+    }
+  }
+  if (event.httpMethod !== 'POST') return reply(405);
+  if (!enabled) return reply(204);
+  if (!configured || !secret || !project || !token || !repo) {
+    console.error('[autofix] intake configuration incomplete');
+    return reply(503);
+  }
   if ((event.body?.length ?? 0) > 4_000_000) return reply(413);
   const bytes = Buffer.from(event.body ?? '', event.isBase64Encoded ? 'base64' : 'utf8');
   const signature = event.headers['sentry-hook-signature'] ?? '';
@@ -77,6 +102,10 @@ export const handler: Handler = async event => {
         'Content-Type': 'application/json' }, body: JSON.stringify({ ref: 'main', inputs }),
       signal: AbortSignal.timeout(5000),
     });
+    console.info(JSON.stringify({ workflow: 'autofix', issue: inputs.issue, outcome: response.ok ? 'dispatch_accepted' : 'dispatch_failed', status: response.status }));
     return reply(response.ok ? 202 : 503);
-  } catch { return reply(503); }
+  } catch {
+    console.error(JSON.stringify({ workflow: 'autofix', issue: inputs.issue, outcome: 'dispatch_failed', reason: 'network_or_timeout' }));
+    return reply(503);
+  }
 };

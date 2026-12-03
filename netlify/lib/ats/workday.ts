@@ -115,11 +115,11 @@ export const workday: AtsProvider = {
       }
 
       collected.push(...page.jobPostings);
-      if (total === null) total = typeof page.total === 'number' ? page.total : collected.length;
+      if (pages === 0) total = typeof page.total === 'number' && Number.isSafeInteger(page.total) ? page.total : null;
       if (page.jobPostings.length === 0) break;
       offset += PAGE_SIZE;
       pages += 1;
-    } while (collected.length < total && pages < MAX_PAGES);
+    } while (total !== null && collected.length < total && pages < MAX_PAGES);
 
     const postings: RawPosting[] = collected.map((job) => ({
       externalId: job.bulletFields?.[0] ?? job.externalPath ?? '',
@@ -130,7 +130,9 @@ export const workday: AtsProvider = {
       description: '',
     }));
 
-    return { ok: true, status: 200, postings: postings.filter((p) => p.externalId && p.title) };
+    const valid = postings.filter(p => p.externalId && p.title && p.applyUrl);
+    return { ok: true, status: 200, postings: valid,
+      completeListing: total !== null && new Set(valid.map(p => p.externalId)).size === total && valid.length === collected.length };
   },
 
   async probe(token: string): Promise<ProbeResult> {

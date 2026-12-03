@@ -16,7 +16,7 @@ KINDS = {"Error", "TypeError", "ReferenceError", "RangeError", "SyntaxError", "A
 def incident():
     issue, release, signal, kind = (os.environ[k] for k in ("ISSUE", "RELEASE", "SIGNAL", "KIND"))
     if not (re.fullmatch(r"\d{1,20}", issue) and re.fullmatch(r"[0-9a-f]{40}|unknown", release)
-            and signal in ["browser_error", *SIGNALS["browser"], *SIGNALS["functions"], *SIGNALS["outcomes"]] and kind in KINDS):
+            and signal in ["refresh-assessment", *SIGNALS["browser"], *SIGNALS["functions"], *SIGNALS["outcomes"]] and kind in KINDS):
         raise ValueError("Invalid incident metadata")
     return issue, release, signal, kind
 
@@ -44,23 +44,72 @@ def source_location():
     print("No mapped application frame")
 
 
+def refs(repo, path):
+    return json.loads(gh("api", "--paginate", "--slurp", f"repos/{repo}/git/matching-refs/tags/{path}?per_page=100"))
+
+
+def write_ref(repo, tag):
+    gh("api", "--method", "POST", f"repos/{repo}/git/refs", "-f", "ref=refs/tags/" + tag,
+       "-f", "sha=" + os.environ["GITHUB_SHA"])
+
+
+def decision(reason, accepted=False):
+    issue, _, _, _ = incident()
+    print(json.dumps({"issue": issue, "outcome": reason, "pr": None}))
+    output("new", "true" if accepted else "false")
+
+
+def consecutive_failures(pages, reset_after):
+    results = []
+    for page in pages:
+        for ref in page:
+            match = re.fullmatch(r"refs/tags/autofix-result/(\d+)-(\d+)-(failed|success)", ref["ref"])
+            if match:
+                run, attempt = map(int, match.group(1, 2))
+                if run > reset_after:
+                    results.append((run, attempt, match[3]))
+    failures = 0
+    for _, _, outcome in sorted(results, reverse=True):
+        if outcome == "success":
+            break
+        failures += 1
+    return failures
+
+
 def claim():
-    issue, release, _, _ = incident()
+    issue, _, _, _ = incident()
     repo = os.environ["GITHUB_REPOSITORY"]
     prefix = f"codex/autofix-{issue}-"
-    # The workflow's per-issue concurrency serializes this check with publication.
+    if os.getenv("AUTOFIX_ENABLED") != "true":
+        return decision("disabled")
+    results = refs(repo, "autofix-result/")
+    if consecutive_failures(results, int(os.getenv("AUTOFIX_RESET_AFTER_RUN") or "0")) >= 3:
+        return decision("circuit_open")
+    # One workflow queue serializes the PR cap, claims and publication.
     pulls = json.loads(gh("api", "--paginate", "--slurp", f"repos/{repo}/pulls?state=open&per_page=100"))
-    if any(p["head"]["ref"].startswith(prefix) and (p["head"]["repo"] or {}).get("full_name") == repo
-           for page in pulls for p in page):
-        return output("new", "false")
-    tag = f"tags/autofix-seen/{issue}-{release}"
-    refs = json.loads(gh("api", f"repos/{repo}/git/matching-refs/{tag}"))
-    if any(ref["ref"] == "refs/" + tag for ref in refs):
-        # Only an explicit re-run of the original Actions run retries an unresolved incident.
-        return output("new", "true" if int(os.environ["GITHUB_RUN_ATTEMPT"]) > 1 else "false")
-    gh("api", "--method", "POST", f"repos/{repo}/git/refs", "-f", "ref=refs/" + tag,
-       "-f", "sha=" + os.environ["GITHUB_SHA"])
-    output("new", "true")
+    heads = [p["head"]["ref"] for page in pulls for p in page
+             if (p["head"]["repo"] or {}).get("full_name") == repo and p["head"]["ref"].startswith("codex/autofix-")]
+    if any(head.startswith(prefix) for head in heads):
+        return decision("existing_pr")
+    if len(heads) >= 3:
+        return decision("pr_cap")
+    run_id = os.environ["GITHUB_RUN_ID"]
+    attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
+    # Sentry issue ID identifies the fingerprint group inside the configured project.
+    project = os.environ["AUTOFIX_SENTRY_PROJECT"]
+    if not re.fullmatch(r"\d{1,20}", project):
+        raise ValueError("Invalid Sentry project configuration")
+    key = f"autofix-claim/{project}/{issue}/"
+    previous = {item["ref"].removeprefix("refs/tags/" + key)
+                for page in refs(repo, key) for item in page}
+    if attempt == 2 and previous == {f"{run_id}-1"}:
+        if any(item["ref"] == f"refs/tags/autofix-result/{run_id}-1-success"
+               for page in results for item in page):
+            return decision("already_published")
+    elif attempt != 1 or previous:
+        return decision("duplicate_or_attempt_limit")
+    write_ref(repo, f"{key}{run_id}-{attempt}")
+    return decision("claimed", True)
 
 
 def budget_status(data):
@@ -99,6 +148,7 @@ def telegram(message):
 STATUS = {
     "budget_exhausted": "The monthly repair budget is exhausted.",
     "budget_unconfirmed": "Could not confirm a dedicated OpenRouter key capped at $5 monthly. Investigation paused.",
+    "policy_unverified": "Main has no verified pull request rule. Configure a ruleset with no repair identity bypass.",
     "unknown_release": "The event did not identify a deployed commit on main. Investigation needs a release SHA.",
     "unreproduced": "A regression could not be reproduced and fixed with sample data.",
     "upstream": "Investigation points to an external service. The application fix is unverified.",
@@ -133,7 +183,38 @@ def report():
         status = STATUS.get(os.getenv("STATUS"), STATUS["unverified"])
     description = OUTCOMES.get(signal, f"The {signal} workflow reported {kind}.")
     message = f"Watheq · Sentry issue {issue}\n{description}\nRelease: {release[:12]}\n{status}\nEvidence: {run}"
-    send_report(message)
+    succeeded = bool(re.fullmatch(r"https://github\.com/" + re.escape(repo) + r"/pull/\d+", pr))
+    print(json.dumps({"issue": issue, "outcome": "pr_open" if succeeded else "failed", "pr": pr if succeeded else None, "reason": status}))
+    if os.getenv("GH_TOKEN"):
+        result = "success" if succeeded else "failed"
+        write_ref(repo, f"autofix-result/{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}-{result}")
+    failures = []
+    if not succeeded and os.getenv("SENTRY_COMMENT_TOKEN"):
+        try:
+            sentry_comment(issue, message)
+        except (OSError, ValueError):
+            failures.append("Sentry diagnosis delivery failed")
+    elif not succeeded:
+        failures.append("Sentry comment credential unavailable")
+    try:
+        send_report(message)
+    except (OSError, RuntimeError, ValueError):
+        failures.append("Telegram delivery failed")
+    if failures:
+        raise RuntimeError("; ".join(failures))
+
+
+def sentry_comment(issue, message):
+    url = f"https://sentry.io/api/0/issues/{issue}/comments/"
+    headers = {"Authorization": "Bearer " + os.environ["SENTRY_COMMENT_TOKEN"], "Content-Type": "application/json"}
+    # Deterministic run URL allows a retry to reconcile a lost acknowledgement.
+    evidence = message.rsplit("Evidence: ", 1)[-1]
+    with urlopen(Request(url, headers=headers), timeout=12) as result:
+        activity = json.load(result)
+    if any(evidence in (entry.get("data", {}).get("text") or "") for entry in activity):
+        return
+    with urlopen(Request(url, headers=headers, data=json.dumps({"text": message}).encode()), timeout=12):
+        pass
 
 
 def send_report(message):
