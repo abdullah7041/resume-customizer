@@ -2,10 +2,9 @@ import type { Handler } from '@netlify/functions';
 import { z } from 'zod';
 import { withRateLimit } from '../lib/rate-limiter.js';
 import { getSupabaseClient } from '../lib/supabase-client.js';
-import { classifyEmployer, FEED_MATCH_CONTRACT, resolveEmployers, searchPostings } from '../lib/job-search.js';
+import { classifyEmployer, employerPostingLocation, FEED_MATCH_CONTRACT, resolveEmployers, searchPostings } from '../lib/job-search.js';
 import { initSentry, captureError } from '../lib/sentry.js';
 import type { CompanyLookup, FeedPosting } from '../../src/lib/jobs/types.js';
-import { dropReason } from '../../src/lib/jobs/filters.js';
 import { normalizeText } from '../../src/lib/jobs/normalize.js';
 import { discoverEmployers, isCompanyName } from '../lib/company-discovery.js';
 import { sendCrawl } from '../lib/dispatch-job-crawl.js';
@@ -168,8 +167,9 @@ const baseHandler: Handler = async (event) => {
         }
 
         const ids = employerId ? [employerId] : [...new Set([...(exact.size ? [] : eligible), ...matched])];
+        const matchedEmployers = new Map(companies.filter(company => matched.has(company.id)).map(company => [company.id, company]));
         const openCompanies = new Set<string>();
-        let unknownLocation = false;
+        const unresolvedCompanies = new Set<string>();
         if (!parsed.data.query && !parsed.data.targetRoles.length) return json(200, {postings:[], nextOffset:null, companies});
         const postings: FeedPosting[] = [];
         // ponytail: scan lightweight catalogue rows server-side; move ranking to a SQL RPC if catalogue latency approaches the function budget.
@@ -180,17 +180,19 @@ const baseHandler: Handler = async (event) => {
                 throw result.error;
             for (const row of result.data ?? []) {
                 if (employerId && row.company_id !== employerId) continue;
-                if (selected?.last_listing_complete === false && row.last_seen_at !== selected.last_success_at) continue;
+                const company = matchedEmployers.get(row.company_id);
+                if (company?.last_listing_complete === false && row.last_seen_at !== company.last_success_at) continue;
                 const posting: FeedPosting = { id: row.id, companyId: row.company_id, companyName: names.get(row.company_id) ?? '',
-                    title: row.title, location: employerId && /^(?:[\p{L}\p{N} -]+,\s*)?(?:sa|sau)$/iu.test(row.location?.trim())
+                    title: row.title, location: company && /^(?:[\p{L}\p{N} -]+,\s*)?(?:sa|sau)$/iu.test(row.location?.trim())
                         ? row.location.replace(/\b(?:sa|sau)$/i, 'Saudi Arabia') : row.location,
                     applyUrl: row.apply_url, postedAt: row.posted_at,
                     publicationKind: row.publication_kind, publicationPrecision: row.publication_precision, firstSeenAt: row.first_seen_at };
-                if (employerId && dropReason(posting, { targetRoles: [] })) {
-                    if (!row.location?.trim() || /^remote$/i.test(row.location.trim())) unknownLocation = true;
-                    continue;
+                if (company) {
+                    const location = employerPostingLocation(posting);
+                    if (location === 'unknown') unresolvedCompanies.add(row.company_id);
+                    if (location !== 'saudi') continue;
+                    openCompanies.add(row.company_id);
                 }
-                openCompanies.add(row.company_id);
                 if (eligible.has(row.company_id) && !hidden.has(row.id) && /^https:\/\//i.test(row.apply_url)) postings.push(posting);
             }
             if ((result.data?.length ?? 0) < 500)
@@ -202,10 +204,10 @@ const baseHandler: Handler = async (event) => {
             const freshness = Date.now() - Date.parse(checked ?? '');
             const status = company.last_status !== 'ok' || !(freshness >= 0 && freshness <= freshnessMs) ? 'unavailable'
                 : openCompanies.has(company.id) ? 'has_vacancies'
-                    : employerId && (company.last_listing_complete !== true || unknownLocation) ? 'unavailable' : 'no_vacancies';
+                    : company.last_listing_complete !== true || unresolvedCompanies.has(company.id) ? 'unavailable' : 'no_vacancies';
             return { id: company.id, name: company.display_name, checkedAt: checked,
                 careersUrl: /^https:\/\//i.test(company.careers_url ?? '') ? company.careers_url : null,
-                status, partial: employerId !== undefined && company.last_listing_complete === false };
+                status, partial: company.last_listing_complete === false || unresolvedCompanies.has(company.id) };
         });
         const cv = parsed.data.cv;
         if (!cv || !page.postings.length) return json(200, { ...page, companies, employerMatches });

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
-import { normalizeText, normalizeTerms } from '../../src/lib/jobs/normalize.js';
+import { normalizeText, normalizeTerms, tokenize } from '../../src/lib/jobs/normalize.js';
 import { SAUDI_STARTER_COMPANIES } from '../../src/lib/jobs/saudiStarterCompanies.js';
 import { getProvider, type AtsSource } from './ats/index.js';
 import { canonicalCareersUrl, toHandle } from './ats/probe.js';
@@ -21,13 +21,18 @@ const claimResult = z.discriminatedUnion('status', [
 ]);
 
 export function isCompanyName(value: string) {
-    return value.length <= 120 && /[\p{L}\p{N}]/u.test(value) && /^[\p{L}\p{N}\p{M} &.'’(),،+_-]+$/u.test(value);
+    return value.length <= 120 && /\p{L}/u.test(value) && /^[\p{L}\p{N}\p{M} &.'’(),،+_-]+$/u.test(value);
 }
 
 function knownBoard(url: string): Board | undefined {
+    const address = new URL(url);
     const coords = parseWorkdayUrl(url);
-    if (coords) return { source: 'workday', token: formatWorkdayToken(coords), careers: url };
-    const host = new URL(url).hostname;
+    if (coords) {
+        const segments = address.pathname.split('/');
+        const careers = address.origin + segments.slice(0, segments.indexOf(coords.site) + 1).join('/');
+        return { source: 'workday', token: formatWorkdayToken(coords), careers };
+    }
+    const host = address.hostname;
     const workableTenant = /^([a-z0-9-]+)\.workable\.com$/.exec(host)?.[1];
     if (workableTenant && !['apply', 'www'].includes(workableTenant)) {
         return { source: 'workable', token: workableTenant, careers: `https://apply.workable.com/${workableTenant}/` };
@@ -39,7 +44,11 @@ function knownBoard(url: string): Board | undefined {
         : /^[a-z0-9-]+\.pinpointhq\.com$/.test(host) ? 'pinpoint' : null;
     if (!source) return;
     const token = toHandle(url);
-    if (getProvider(source)?.isValidToken(token)) return { source, token, careers: url };
+    if (getProvider(source)?.isValidToken(token)) {
+        const careers = source === 'pinpoint' ? address.origin
+            : `${address.origin}/${token}${source === 'workable' ? '/' : ''}`;
+        return { source, token, careers };
+    }
 }
 
 function domain(url: string) {
@@ -80,8 +89,10 @@ function metadata(html: string, key: string) {
     }
 }
 
-function organizationNames(html: string, site: string): string[] {
-    const names: string[] = [];
+type Organization = { names: string[]; url: string };
+
+function organizations(html: string, site: string): Organization[] {
+    const result: Organization[] = [];
     function visit(value: unknown, depth: number) {
         if (!value || typeof value !== 'object' || depth > 5) return;
         if (Array.isArray(value)) {
@@ -93,9 +104,10 @@ function organizationNames(html: string, site: string): string[] {
         const official = typeof node.url === 'string' && canonicalCareersUrl(node.url);
         if (official && sameEmployerSite(site, official)
             && types.some(kind => typeof kind === 'string' && /Organization$|^(Corporation|LocalBusiness)$/.test(kind))) {
-            for (const field of [node.name, node.legalName, node.alternateName].flat()) {
-                if (typeof field === 'string' && isCompanyName(field.trim())) names.push(field.trim());
-            }
+            const names = [node.name, node.legalName, node.alternateName].flat()
+                .filter((field): field is string => typeof field === 'string' && isCompanyName(field.trim()))
+                .map(field => field.trim());
+            if (names.length) result.push({ names, url: official });
         }
         visit(node['@graph'], depth + 1);
         visit(node.publisher, depth + 1);
@@ -105,8 +117,9 @@ function organizationNames(html: string, site: string): string[] {
     }
     const siteName = metadata(html, 'og:site_name')?.trim();
     const declaredUrl = canonicalCareersUrl(metadata(html, 'og:url') ?? '');
-    if (siteName && isCompanyName(siteName) && declaredUrl && sameEmployerSite(site, declaredUrl)) names.push(siteName);
-    return [...new Set(names)].slice(0, 12);
+    if (siteName && isCompanyName(siteName) && declaredUrl && sameEmployerSite(site, declaredUrl)
+        && !result.length) result.push({ names: [siteName], url: declaredUrl });
+    return result;
 }
 
 function nameMatches(query: string, name: string) {
@@ -142,59 +155,101 @@ async function readPage(url: string) {
     return page.status === 200 && resolved ? { ...page, finalUrl: resolved } : undefined;
 }
 
+function vacancyPage(address: string, html = '') {
+    const url = new URL(address);
+    const jobPath = /\/jobs\/([^/]+)\/?$/i.exec(url.pathname);
+    return /\/job\/[^/]+/i.test(url.pathname)
+        || Boolean(jobPath && !/^(?:search|all|list|listings|openings|vacancies|view-all|[a-z]{2}(?:-[a-z]{2})?)$/i.test(jobPath[1]))
+        || [...url.searchParams.keys()].some(key => /^(?:jobid|gh_jid|requisitionid)$/i.test(key))
+        || (/\/(?:careers?|jobs?|vacancies)\/[^/]+\/?$/i.test(url.pathname)
+            && /["'](?:https?:\/\/schema\.org\/)?JobPosting["']/i.test(html));
+}
+
+function corroboratedName(text: string, names: string[]) {
+    const words = ` ${tokenize(text).join(' ')} `;
+    return names.some(name => {
+        const parts = tokenize(name).join(' ');
+        return parts && words.includes(` ${parts} `);
+    });
+}
+
+function publishedIdentity(query: string, page: SafeFetchResult) {
+    const entities = organizations(page.body, page.finalUrl);
+    const label = brandLabel(page.finalUrl);
+    const ownSite = entities.filter(entity => brandAgrees(label, entity.names));
+    const exactBrand = ownSite.filter(entity => entity.names.some(name => compact(name) === label));
+    const candidates = exactBrand.length ? exactBrand : ownSite;
+    // Repeated records are common, but distinct organizations may share a domain.
+    const matching = (candidates.length ? candidates : entities.filter(entity => entity.names.every(name => /\p{Script=Arabic}/u.test(name))))
+        .filter(entity => entity.names.some(name => nameMatches(query, name)));
+    const [match] = matching;
+    if (match && matching.every(entity => entity.url === match.url
+        && normalizeText(entity.names[0]) === normalizeText(match.names[0]))) {
+        return { names: match.names.slice(0, 12), domainAgrees: candidates.includes(match), officialUrl: match.url };
+    }
+    // Legacy careers portals can publish the brand in just their host and title.
+    if (!entities.length && label.length >= 4 && compact(query) === label && compact(pageTitle(page.body)).includes(label)) {
+        return { names: [query], domainAgrees: true, officialUrl: page.finalUrl };
+    }
+}
+
 export async function verifyEmployer(query: string, url: string): Promise<VerifiedEmployer | undefined> {
     const candidate = canonicalCareersUrl(url);
     if (!candidate || knownBoard(candidate)) return;
     let page = await readPage(candidate);
     if (!page || knownBoard(page.finalUrl)) return;
 
-    const publishedNames = (evidence: SafeFetchResult) => {
-        const found = organizationNames(evidence.body, evidence.finalUrl);
-        // Legacy careers sites sometimes expose the brand only in their host and title.
-        // Require the name to agree with both before using this fallback.
-        const brand = brandLabel(evidence.finalUrl);
-        if (brand.length >= 4 && compact(query) === brand && compact(pageTitle(evidence.body)).includes(brand)) found.push(query);
-        return found;
-    };
-    let names = publishedNames(page);
     let identity = page;
-    if (!names.some(name => nameMatches(query, name))) {
+    let verified = publishedIdentity(query, page);
+    const fromVacancy = vacancyPage(page.finalUrl, page.body);
+    if (!verified || fromVacancy) {
         const origin = new URL(page.finalUrl).origin;
         const parent = new URL(origin);
         parent.hostname = domain(origin);
         if (page.finalUrl === canonicalCareersUrl(parent.href)) return;
         const homepage = await readPage(parent.href);
         if (!homepage || !sameEmployerSite(homepage.finalUrl, page.finalUrl)) return;
-        names = publishedNames(homepage);
         identity = homepage;
+        verified = publishedIdentity(query, homepage);
+        if (fromVacancy) page = homepage;
     }
-    if (!names.some(value => nameMatches(query, value)) || !brandAgrees(brandLabel(identity.finalUrl), names)) return;
+    if (!verified) return;
+    const { names, domainAgrees, officialUrl } = verified;
     const name = names[0];
     const links = careerLinks(identity);
     const isCareerPage = (address: string) => careerWords.test(new URL(address).pathname)
         || /^(careers?|jobs?)\./.test(new URL(address).hostname);
     const readLinkedBoard = async (urls: string[]) => {
-        const candidates = urls.map(knownBoard).filter((board): board is Board =>
-            Boolean(board && brandAgrees(compact(board.token.split(':')[0]), names)));
-        const [first] = candidates;
-        if (!first) return undefined;
+        const boards = urls.map(knownBoard).filter((board): board is Board => Boolean(board));
+        const unique = [...new Map(boards.map(board => [`${board.source}:${board.token}`, board])).values()];
+        const matchesTenant = (board: Board) => brandAgrees(compact(board.token.split(':')[0]), names);
+        // ponytail: read at most three linked hiring boards within the request budget.
+        const candidates = [...unique.filter(matchesTenant), ...unique.filter(board => !matchesTenant(board))].slice(0, 3);
+        const results = await Promise.allSettled(candidates.map(async board => {
+            const hosted = await readPage(board.careers);
+            const canonical = hosted && knownBoard(hosted.finalUrl);
+            if (!hosted || canonical?.source !== board.source || canonical.token !== board.token) return;
+            const title = pageTitle(hosted.body) + ' ' + (metadata(hosted.body, 'og:site_name') ?? '');
+            const branded = corroboratedName(title, names);
+            if (domainAgrees && matchesTenant(board) && branded) return canonical;
 
-        const hosted = await readPage(first.careers);
-        const canonical = hosted && knownBoard(hosted.finalUrl);
-        if (!hosted || canonical?.source !== first.source || canonical.token !== first.token) return undefined;
-        const title = compact(pageTitle(hosted.body) + ' ' + (metadata(hosted.body, 'og:site_name') ?? ''));
-        if (brandAgrees(title, names)) return first;
-
-        // Some hosted boards have a generic title but link back to the employer.
-        const tenantLinks = hosted.body.matchAll(/<a\b[^>]*\bhref\s*=\s*(["'])(.*?)\1/gi);
-        for (const match of tenantLinks) {
-            const address = publicLink(match[2], hosted.finalUrl);
-            if (address && sameEmployerSite(address, identity.finalUrl)) return first;
-        }
+            const links = hosted.body.matchAll(/<a\b[^>]*\bhref\s*=\s*(["'])(.*?)\1/gi);
+            const reciprocal = [...links].some(match => {
+                const address = publicLink(match[2], hosted.finalUrl);
+                if (!address || !sameEmployerSite(address, officialUrl)) return false;
+                const officialPath = new URL(officialUrl).pathname.replace(/\/$/, '');
+                return !officialPath || new URL(address).pathname.replace(/\/$/, '') === officialPath;
+            });
+            if (reciprocal && (branded || (domainAgrees && matchesTenant(board)))) return canonical;
+        }));
+        for (const result of results) if (result.status === 'fulfilled' && result.value) return result.value;
+        const failure = results.find(result => result.status === 'rejected');
+        if (failure) throw failure.reason;
     };
     let board = await readLinkedBoard([...links, ...(page === identity ? [] : careerLinks(page))]);
     if (!board) {
-        const careers = links.find(address => sameEmployerSite(address, identity.finalUrl) && address !== identity.finalUrl);
+        const careers = links.find(address => sameEmployerSite(address, identity.finalUrl)
+            && address !== identity.finalUrl && !vacancyPage(address));
         if (!isCareerPage(page.finalUrl) && careers) {
             const careerPage = await readPage(careers);
             if (!careerPage) return;
@@ -205,7 +260,7 @@ export async function verifyEmployer(query: string, url: string): Promise<Verifi
                 board = await readLinkedBoard(careerLinks(page));
             }
         }
-        if (!board && (isCareerPage(page.finalUrl) || page.finalUrl === careers)) {
+        if (!board && domainAgrees && !vacancyPage(page.finalUrl, page.body) && (isCareerPage(page.finalUrl) || page.finalUrl === careers)) {
             board = { source: 'jsonld', token: page.finalUrl, careers: page.finalUrl };
         }
     }
@@ -272,7 +327,8 @@ export async function discoverEmployers(
             }
         }
         let recorded = false;
-        for (const employer of verified) {
+        const boards = new Map(verified.map(employer => [`${employer.source}:${employer.token}`, employer]));
+        for (const employer of boards.values()) {
             const registered = await db.rpc('register_discovered_employer', {
                 p_source: employer.source, p_token: employer.token, p_name: employer.name,
                 p_careers: employer.careers, p_verified_on: employer.verifiedOn, p_names: employer.aliases,

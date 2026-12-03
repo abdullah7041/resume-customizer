@@ -368,9 +368,7 @@ function CatalogueFeed({ onMatchPosting, onToast }: Props) {
           {!loading && !error && page?.employerMatches?.filter(company => query.mode === 'company' || company.status !== 'has_vacancies' || !page.postings.length).map(company => <div key={company.id} role="status" className="rounded-lg border border-line p-3 text-sm">
             <strong>{company.name}</strong>{' · '}
             {company.status === 'unavailable' ? text('Could not verify current vacancies.', 'تعذر التحقق من الوظائف الشاغرة.')
-              : company.status === 'no_vacancies' ? (query.mode === 'company'
-                ? text('No current vacancies in Saudi Arabia.', 'لا توجد شواغر حالياً في السعودية.')
-                : text('No current vacancies.', 'لا توجد وظائف شاغرة حالياً.'))
+              : company.status === 'no_vacancies' ? text('No current vacancies in Saudi Arabia.', 'لا توجد شواغر حالياً في السعودية.')
                 : page.postings.length ? text('Vacancies in Saudi Arabia', 'شواغر في السعودية')
                   : text('No vacancies match your filters.', 'لا توجد وظائف تطابق عوامل التصفية.')}
             {' '}{company.status === 'unavailable' && <button type="button" className="underline" onClick={() => {

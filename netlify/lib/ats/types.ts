@@ -27,9 +27,8 @@ export interface RawPosting {
  * The result of reading one board.
  *
  * `ok` means the fetch explicitly succeeded: HTTP 200 and a parsed payload. It is
- * the ONLY signal allowed to drive closure reconciliation. A failed fetch also
- * returns zero postings, and treating that as "the board is empty" would let one
- * transient 502 mark every posting of a company closed.
+ * successful; a board can also return a partial list. Closure reconciliation
+ * requires an explicit completeListing signal.
  */
 export interface FetchOutcome {
   ok: boolean;
@@ -37,7 +36,7 @@ export interface FetchOutcome {
   postings: RawPosting[];
   error?: string;
   retryAt?: string;
-  /** Explicit proof of completeness from a reviewed public listing. */
+  /** Every public vacancy on the unfiltered board was accounted for. */
   completeListing?: boolean;
 }
 
@@ -55,15 +54,6 @@ export interface ProbeResult {
 
 export interface AtsProvider {
   source: AtsSource;
-  /**
-   * Whether a successful fetch's absence of a posting can be believed as closure.
-   *
-   * A board API returning an empty array means the board is empty. A careers page
-   * returning no structured data usually means a layout change or a bot wall, so
-   * the jsonld reader is 'untrusted' and the crawler never closes from it.
-   * Omitted means trusted.
-   */
-  closureSignal?: 'trusted' | 'untrusted';
   /** Reject anything that cannot be a token for this provider before it reaches a URL. */
   isValidToken(token: string): boolean;
   fetchPostings(ref: CompanyRef): Promise<FetchOutcome>;

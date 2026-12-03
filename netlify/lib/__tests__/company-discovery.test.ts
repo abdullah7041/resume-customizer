@@ -77,14 +77,54 @@ describe('employer discovery', () => {
         expect(await verifyEmployer('Desert Labs', unrelated)).toBeUndefined();
 
         vi.mocked(safeFetch).mockResolvedValueOnce(page(official, identity + '<a href="https://job-boards.greenhouse.io/unrelated">Careers</a>'));
+        vi.mocked(safeFetch).mockResolvedValueOnce(page('https://job-boards.greenhouse.io/unrelated', '<title>Unrelated Careers</title>'));
         expect(await verifyEmployer('Desert Labs', official)).toMatchObject({ source:'jsonld', token:official });
-        expect(safeFetch).not.toHaveBeenCalledWith('https://job-boards.greenhouse.io/unrelated', expect.anything());
     });
 
     it('rejects a tenant whose public board has a conflicting employer identity', async () => {
         vi.mocked(safeFetch).mockResolvedValueOnce(page(official, identity + `<a href="${hosted}">Careers</a>`))
             .mockResolvedValueOnce(page(hosted, '<title>Conflicting Employer</title>'));
         expect(await verifyEmployer('Desert Labs', official)).toMatchObject({source:'jsonld'});
+    });
+
+    it('keeps parent and subsidiary names separate on a shared domain', async () => {
+        const subsidiary = '<script type="application/ld+json">{"@type":"Organization","name":"Palm Foods","url":"https://desertlabs.com/companies/palm"}</script>';
+        vi.mocked(safeFetch).mockResolvedValue(page(official, identity + subsidiary + `<a href="${hosted}">Careers</a>`));
+        expect(await verifyEmployer('Palm Foods', official)).toBeUndefined();
+        expect(await verifyEmployer('Desert Labs', official)).toMatchObject({ aliases: ['desert labs', 'مختبرات الصحراء'] });
+    });
+
+    it.each([
+        ['Desert Labs', identity, 'Desert Labs'],
+        ['مختبرات الصحراء', identity.replace('"Desert Labs"', '"مختبرات الصحراء"'), 'مختبرات الصحراء'],
+    ])('recognizes %s on an independently branded and reciprocally linked hiring board', async (query, organization, title) => {
+        const board = 'https://job-boards.greenhouse.io/dlgroup';
+        vi.mocked(safeFetch).mockImplementation(async url => url === board
+            ? page(board, `<title>Open jobs at ${title}</title><a href="https://desertlabs.com">Website</a>`)
+            : page(official, organization + `<a href="${board}">Careers</a>`));
+        expect(await verifyEmployer(query, official)).toMatchObject({ source: 'greenhouse', token: 'dlgroup' });
+    });
+
+    it('resolves individual vacancy URLs to one verified employer listing', async () => {
+        const root = 'https://desertlabs.com';
+        vi.mocked(safeFetch).mockImplementation(async url => {
+            if (url === root + '/') return page(root, identity + `<a href="${official}">Careers</a>`);
+            return page(url, identity);
+        });
+        const links = [root + '/jobs/123', root + '/jobs/456'];
+        provider.mockResolvedValueOnce(Response.json({ results: links.map(url => ({ url })) }));
+        const { db, rpc } = database();
+        expect(await discoverEmployers(db, 'Desert Labs')).toBe('found');
+        expect(rpc.mock.calls.filter(([name]) => name === 'register_discovered_employer')).toEqual([
+            ['register_discovered_employer', expect.objectContaining({ p_token: official })],
+        ]);
+    });
+
+    it.each(['+966 55 123 4567', '٠٥٥١٢٣٤٥٦٧', '055-123-4567'])('rejects phone-shaped input before external lookup (%s)', async query => {
+        const { db, rpc } = database();
+        expect(await discoverEmployers(db, query)).toBe('unverified');
+        expect(rpc).not.toHaveBeenCalled();
+        expect(provider).not.toHaveBeenCalled();
     });
 
     it('rejects an aggregator that mentions the employer but declares a different company', async () => {

@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { HandlerEvent, HandlerContext, HandlerResponse } from '@netlify/functions';
-const mocks = vi.hoisted(() => ({ user:vi.fn(), from:vi.fn(), rpc: vi.fn(), handoff:vi.fn(), companies:[] as Record<string,unknown>[] }));
+const mocks = vi.hoisted(() => ({ user:vi.fn(), from:vi.fn(), rpc: vi.fn(), handoff:vi.fn(), companies:[] as Record<string,unknown>[], jobs:[] as Record<string,unknown>[] }));
 vi.mock('../../lib/rate-limiter.js',()=>({withRateLimit:(_key:string,handler:unknown)=>handler}));
 vi.mock('../../lib/sentry.js',()=>({initSentry:vi.fn(),captureError:vi.fn()}));
 vi.mock('../../lib/supabase-client.js',()=>({getSupabaseClient:()=>({auth:{getUser:mocks.user},from:mocks.from,rpc:mocks.rpc})}));
@@ -11,8 +11,9 @@ beforeEach(()=>{
  vi.clearAllMocks();vi.stubEnv('JOB_CATALOGUE_ENABLED','true');
  mocks.user.mockResolvedValue({data:{user:{id:'user'}},error:null});
  mocks.companies=[{id:'company',display_name:'Example',company_category:'unclassified'}];
+ mocks.jobs=[{id:'job',company_id:'company',title:'AI Engineer',location:'Riyadh',apply_url:'https://example.test/apply',posted_at:null,first_seen_at:'2026-11-16T00:00:00Z'}];
  mocks.from.mockImplementation((table:string)=>{
-  const data=table==='ats_companies'?mocks.companies:table==='job_postings'?[{id:'job',company_id:'company',title:'AI Engineer',location:'Riyadh',apply_url:'https://example.test/apply',posted_at:null,first_seen_at:'2026-11-16T00:00:00Z'}]:[];
+  const data=table==='ats_companies'?mocks.companies:table==='job_postings'?mocks.jobs:[];
   const result={data,error:null};const chain:Record<string,unknown>={then:(resolve:(value:unknown)=>unknown)=>resolve(result)};
   for(const method of ['select','eq','in','is','order','range'])chain[method]=()=>chain;
   return chain;
@@ -53,7 +54,7 @@ it('rejects invalid page sizes and returns an unavailable status while rollout i
 
 it('distinguishes successful empty, filtered, and unavailable employer results', async () => {
  const company = { id: 'company', display_name: 'Elm', source: 'jsonld', token: 'https://career.elm.sa/search/?q=',
-   careers_url: 'https://career.elm.sa/', last_status: 'ok', last_fetched_at: new Date().toISOString() };
+   careers_url: 'https://career.elm.sa/', last_status: 'ok', last_fetched_at: new Date().toISOString(), last_listing_complete: true };
  mocks.companies = [company];
  const search = () => invoke({ targetRoles: [], query: 'علم', followedOnly: true });
  expect(JSON.parse((await search()).body!).employerMatches[0].status).toBe('has_vacancies');
@@ -83,14 +84,30 @@ it('offers a choice when a company query matches multiple employers', async () =
  }});
 });
 
-it('labels a complete empty Saudi listing differently from an incomplete one', async () => {
+it.each([undefined, 'company'])('labels a complete empty Saudi listing differently from an incomplete one in mode %s', async mode => {
  const company = {id:'empty',display_name:'Palm Logistics',source:'jsonld',last_status:'ok',last_success_at:new Date().toISOString()};
  mocks.rpc.mockResolvedValue({data:[],error:null});
  mocks.companies = [{...company,last_listing_complete:false}];
- const run = () => invoke({targetRoles:[],query:'Palm Logistics',mode:'company'});
+ const run = () => invoke({targetRoles:[],query:'Palm Logistics',mode});
  expect(JSON.parse((await run()).body!).employerMatches[0].status).toBe('unavailable');
  mocks.companies = [{...company,last_listing_complete:true}];
  expect(JSON.parse((await run()).body!).employerMatches[0].status).toBe('no_vacancies');
+});
+
+it.each([
+ ['Graduate Program', 'Riyadh', 'junior', 'has_vacancies', 1],
+ ['Head of Sales', 'Riyadh', 'manager', 'has_vacancies', 1],
+ ['Graduate Program', 'Riyadh', 'senior', 'has_vacancies', 0],
+ ['Engineer', 'Bangkok, Thailand', 'senior', 'no_vacancies', 0],
+ ['Engineer', '2 Locations', 'senior', 'unavailable', 0],
+ ['Engineer', 'Riyadh, SA', 'senior', 'has_vacancies', 1],
+])('reports %s in %s for %s as %s', async (title, location, seniority, status, count) => {
+ mocks.companies = [{id:'company',display_name:'Example',last_status:'ok',last_success_at:new Date().toISOString(),last_listing_complete:true}];
+ mocks.jobs = [{...mocks.jobs[0], title, location}];
+ mocks.rpc.mockResolvedValue({data:[],error:null});
+ const page = JSON.parse((await invoke({targetRoles:[],query:'Example',mode:'company',seniority})).body!);
+ expect(page.postings).toHaveLength(count);
+ expect(page.employerMatches[0].status).toBe(status);
 });
 
 it('uses a verified company outside the catalogue and preserves filters', async () => {

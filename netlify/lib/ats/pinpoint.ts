@@ -3,7 +3,7 @@
 // ordering falls back to when we first saw the posting. The JD is split across
 // three fields and has to be concatenated.
 
-import { boundDescription, getJson, isPlainToken, stripHtml } from './http.js';
+import { boundDescription, getJson, isPlainToken, readUnpaginatedListing, stripHtml } from './http.js';
 import type { AtsProvider, CompanyRef, FetchOutcome, ProbeResult, RawPosting } from './types.js';
 
 interface PinpointJob {
@@ -49,7 +49,7 @@ export const pinpoint: AtsProvider = {
       ),
     }));
 
-    return { ok: true, status: 200, postings: postings.filter((p) => p.externalId && p.title) };
+    return readUnpaginatedListing(postings);
   },
 
   async probe(token: string): Promise<ProbeResult> {

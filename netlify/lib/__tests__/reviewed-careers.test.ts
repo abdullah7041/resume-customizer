@@ -25,6 +25,14 @@ it('distinguishes a confirmed empty board from missing detail or layout changes'
   expect(await jsonld.fetchPostings({ source: 'jsonld', token: board })).toMatchObject({ ok: false, postings: [] });
 });
 
+it('accepts explicit empty results only on an unfiltered discovered listing', async () => {
+  const token = 'https://careers.example.com/search/?q=';
+  const html = '<div id="noresults">There are currently no open positions matching</div>';
+  mockFetch.mockResolvedValue({ ...serve(html), finalUrl: token });
+  expect(await jsonld.fetchPostings({ source: 'jsonld', token })).toMatchObject({ ok: true, completeListing: true, postings: [] });
+  expect(await jsonld.fetchPostings({ source: 'jsonld', token: token + 'analyst' })).toMatchObject({ ok: false });
+});
+
 it('reads the Elm listing prefix and SuccessFactors JobPosting microdata with nested descriptions', async () => {
   const microdata = '<div itemtype="http://schema.org/JobPosting"><meta itemprop="streetAddress" content="Riyadh, SA"><meta itemprop="datePosted" content="Wed Dec 02 00:00:00 UTC 2026"><span itemprop="title">Analyst</span><span itemprop="description"><span>Reporting</span><span>Forecasting</span></span></div>';
   mockFetch.mockResolvedValueOnce(serve(listing.replace('/job/', '/elm/job/'))).mockResolvedValueOnce(serve(microdata));

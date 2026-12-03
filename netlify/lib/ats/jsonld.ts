@@ -11,8 +11,8 @@ import { publication } from './publication.js';
 // Closure is NOT trusted from this source. An API returning an empty array means
 // the board is empty; a careers page returning no JSON-LD usually means a layout
 // change, a bot wall, or a rendering path we did not follow. Treating that as
-// "every role closed" would wipe a company's feed on a template tweak, so
-// `closureSignal` is 'untrusted' and the crawler skips reconciliation.
+// "every role closed" would wipe a company's feed on a template tweak. Only
+// an explicit count verified against a supported listing can prove completeness.
 
 import { safeFetch, SafeFetchError, assertPublicHttpUrl } from '../safe-fetch.js';
 import { boundDescription, stripHtml } from './http.js';
@@ -235,9 +235,6 @@ async function fetchReviewedListing(board: string, html: string, limit = 50): Pr
 export const jsonld: AtsProvider = {
   source: 'jsonld',
 
-  // Closure is never inferred from this source — see the note at the top.
-  closureSignal: 'untrusted',
-
   isValidToken(token: string): boolean {
     try {
       assertPublicHttpUrl(token);
@@ -263,7 +260,7 @@ export const jsonld: AtsProvider = {
     const boardUrl = new URL(ref.token);
     if (/^\/(?:[^/]+\/)?search\/?$/.test(boardUrl.pathname)
         && [...boardUrl.searchParams].every(([name, value]) => name === 'q' && !value)
-        && /class=["']paginationLabel["']/i.test(html) && readReviewedListing(html, ref.token)) {
+        && readReviewedListing(html, ref.token)) {
       const full = await fetchReviewedListing(ref.token, html, 100);
       if (full.ok) return full;
     }

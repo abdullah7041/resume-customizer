@@ -199,7 +199,7 @@ async function crawlCompanyAttempt(supabase: Supabase, company: CompanyRow): Pro
 
   // Some sources cannot be believed about absence — a careers page with no
   // structured data means "unreadable today", not "every role is gone".
-  const trusted = outcome.completeListing ?? (provider?.closureSignal !== 'untrusted');
+  const trusted = outcome.completeListing === true;
   const closed = trusted
     ? await reconcileClosures(supabase, company, rows.map((row) => row.external_id), now)
     : 0;
