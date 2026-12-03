@@ -49,3 +49,7 @@ export interface FeedResult {
   kept: ScoredPosting[];
   dropped: DroppedPosting[];
 }
+
+export type CompanyLookup =
+  | { status: 'checking' | 'unverified' | 'unavailable' }
+  | { status: 'choose'; choices: { id: string; name: string; domain: string | null }[] };

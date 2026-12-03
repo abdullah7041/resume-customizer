@@ -46,7 +46,7 @@ const reviewedBoards = {
     'https://jobs.ceermotors.com/search/?q=': ['Ceer', 'Ceer Motors', 'سير', 'شركة سير'],
 } as const;
 
-type Employer = { id: string; display_name: string; source: string; token: string };
+type Employer = { id: string; display_name: string; source: string; token: string; company_search_names?: string[] };
 
 export function resolveEmployers(query: string, companies: Employer[]) {
     const needle = normalizeText(query);
@@ -56,7 +56,7 @@ export function resolveEmployers(query: string, companies: Employer[]) {
     for (const company of companies) {
         const aliases = company.source === 'jsonld' ? reviewedBoards[company.token as keyof typeof reviewedBoards] ?? [] : [];
         const starter = SAUDI_STARTER_COMPANIES.find(entry => entry.source === company.source && entry.token === company.token);
-        const names = [company.display_name, starter?.displayName, starter?.displayNameAr, ...aliases].map(normalizeText);
+        const names = [company.display_name, starter?.displayName, starter?.displayNameAr, ...aliases, ...company.company_search_names ?? []].map(normalizeText);
         if (names.includes(needle)) exact.add(company.id);
         else if (needle.length >= 2 && names.some(name => name.includes(needle))) partial.add(company.id);
     }
@@ -69,11 +69,13 @@ export function searchPostings(rows: FeedPosting[], intent: FeedIntent, page: {
     maxAgeDays?: number;
     query?: string;
     companies?: Employer[];
+    employerId?: string;
 }) {
     const roles = page.query?.trim() ? page.query.split(/[,،]/).map(role => role.trim().slice(0, 120)).filter(Boolean).slice(0, 10) : intent.targetRoles;
-    if (!roles.some(role => role.trim())) return { postings: [], nextOffset: null };
-    const { exact, partial } = resolveEmployers(page.query ?? '', page.companies ?? []);
-    const terms = deriveRoleTerms(roles);
+    if (!page.employerId && !roles.some(role => role.trim())) return { postings: [], nextOffset: null };
+    const { exact, partial } = page.employerId ? { exact: new Set([page.employerId]), partial: new Set<string>() }
+        : resolveEmployers(page.query ?? '', page.companies ?? []);
+    const terms = deriveRoleTerms(page.employerId ? [] : roles);
     const filtered = rows.filter(row => {
         if (page.maxAgeDays !== undefined && !withinAgeWindow(row, page.maxAgeDays, Date.now())) return false;
         if (exact.size && !exact.has(row.companyId)) return false;

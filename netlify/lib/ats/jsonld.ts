@@ -1,4 +1,4 @@
-import { extractJobPostingMicrodata } from '../job-page-extract.js';
+import { decodeHtmlEntities, extractJobPostingMicrodata } from '../job-page-extract.js';
 import { publication } from './publication.js';
 // Tier 2: the company's own careers site.
 //
@@ -122,7 +122,12 @@ function toPosting(node: JsonLdNode, pageUrl: string): RawPosting | null {
   const title = (node.title ?? '').trim();
   if (!title) return null;
 
-  const applyUrl = node.url ?? pageUrl;
+  let applyUrl: string;
+  try {
+    const address = new URL(node.url ?? pageUrl, pageUrl);
+    if (address.protocol !== 'https:' || address.origin !== new URL(pageUrl).origin) return null;
+    applyUrl = address.href;
+  } catch { return null; }
   const externalId = readIdentifier(node) || applyUrl;
 
   return {
@@ -155,7 +160,7 @@ function candidateLinks(html: string, pageUrl: string): string[] {
   let match = HREF.exec(html);
   while (match !== null && links.length < MAX_FOLLOWED_LINKS) {
     try {
-      const resolved = new URL(match[1], base);
+      const resolved = new URL(decodeHtmlEntities(match[1]), base);
       if (
         resolved.origin === base.origin &&
         POSTING_PATH.test(resolved.pathname) &&
@@ -180,7 +185,7 @@ const reviewedListings = new Set([
 
 export function readReviewedListing(html: string, board: string) {
   const urls = new Set<string>();
-  for (const [, path] of html.matchAll(/href=["'](\/(?:elm\/)?job\/[^"'<>\s]+\/\d+\/)["']/gi)) {
+  for (const [, path] of html.matchAll(/href=["'](\/(?:[a-z0-9-]+\/)?job\/[^"'<>\s]+\/\d+\/)["']/gi)) {
     const url = new URL(path, board);
     if (url.origin === new URL(board).origin) urls.add(url.href);
   }
@@ -190,10 +195,10 @@ export function readReviewedListing(html: string, board: string) {
   return null;
 }
 
-async function fetchReviewedListing(board: string, html: string): Promise<FetchOutcome> {
+async function fetchReviewedListing(board: string, html: string, limit = 50): Promise<FetchOutcome> {
   const failure = { ok: false, status: 200, postings: [], error: 'incomplete reviewed career listing' };
   const first = readReviewedListing(html, board);
-  if (!first || first.total > 50) return failure;
+  if (!first || first.total > limit) return failure;
   const urls = new Set(first.urls);
   for (let offset = urls.size; offset > 0 && offset < first.total; offset = urls.size) {
     const next = new URL(board);
@@ -253,6 +258,15 @@ export const jsonld: AtsProvider = {
     }
 
     if (reviewedListings.has(ref.token)) return fetchReviewedListing(ref.token, html);
+    // A publisher's explicit unfiltered result count can prove completeness on
+    // the standard career portal. A bare empty or limited page cannot do so.
+    const boardUrl = new URL(ref.token);
+    if (/^\/(?:[^/]+\/)?search\/?$/.test(boardUrl.pathname)
+        && [...boardUrl.searchParams].every(([name, value]) => name === 'q' && !value)
+        && /class=["']paginationLabel["']/i.test(html) && readReviewedListing(html, ref.token)) {
+      const full = await fetchReviewedListing(ref.token, html, 100);
+      if (full.ok) return full;
+    }
 
     const postings: RawPosting[] = [];
     const seenIds = new Set<string>();
@@ -265,7 +279,19 @@ export const jsonld: AtsProvider = {
       }
     };
 
-    for (const node of extractStructuredData(html)) push(node, ref.token);
+    function readPostings(content: string, pageUrl: string) {
+      const nodes = extractStructuredData(content);
+      for (const node of nodes) push(node, pageUrl);
+      if (!nodes.length) {
+        const posting = extractJobPostingMicrodata(content);
+        if (posting && !seenIds.has(pageUrl)) {
+          seenIds.add(pageUrl);
+          postings.push({ externalId: pageUrl, title: posting.title, location: posting.location, applyUrl: pageUrl,
+            ...publication(posting.datePosted), description: boundDescription(posting.description) });
+        }
+      }
+    }
+    readPostings(html, ref.token);
 
     // Most sites publish JobPosting on the posting page, not the index, so follow a
     // bounded set of same-origin links when the listing itself carried nothing.
@@ -276,7 +302,7 @@ export const jsonld: AtsProvider = {
         const pages = await Promise.all(batch.map((link) => fetchPage(link)));
         pages.forEach((page, offset) => {
           if (!page) return;
-          for (const node of extractStructuredData(page)) push(node, batch[offset]);
+          readPostings(page, batch[offset]);
         });
       }
     }

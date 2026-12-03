@@ -167,3 +167,33 @@ it('submits a company query separately and offers retry for an unavailable board
  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
  await screen.findByText(/No current vacancies/);
 });
+
+it('submits a company-only query and lets the user choose an official domain', async () => {
+ render(<JobsFirstSection/>); await screen.findByText('AI Engineer');
+ fireEvent.click(screen.getByRole('button',{name:'Company'}));
+ fireEvent.change(screen.getByRole('textbox',{name:'Company name'}),{target:{value:'Palm'}});
+ mocks.search.mockResolvedValueOnce({postings:[],companies:[],nextOffset:null,companyLookup:{status:'choose',choices:[
+  {id:'one',name:'Palm Foods',domain:'palm.example'}, {id:'two',name:'Palm Logistics',domain:'logistics.example'},
+ ]}});
+ fireEvent.click(screen.getByRole('button',{name:'Find jobs'}));
+ const choice = await screen.findByRole('button',{name:/Palm Foods.*palm.example/});
+ expect(mocks.search).toHaveBeenLastCalledWith(expect.objectContaining({mode:'company',query:'Palm',targetRoles:[]}),expect.any(AbortSignal));
+ expect(screen.getByRole('button',{name:'Search for another company'})).toBeVisible();
+ fireEvent.click(choice);
+ await waitFor(()=>expect(mocks.search).toHaveBeenLastCalledWith(expect.objectContaining({employerId:'one'}),expect.any(AbortSignal)));
+ expect(mocks.track).not.toHaveBeenCalled();
+});
+
+it('shows an optional careers link when a company cannot be verified', async () => {
+ render(<JobsFirstSection/>); await screen.findByText('AI Engineer');
+ fireEvent.click(screen.getByRole('button',{name:'Company'}));
+ fireEvent.change(screen.getByRole('textbox',{name:'Company name'}),{target:{value:'Unknown employer'}});
+ mocks.search.mockResolvedValueOnce({postings:[],companies:[],nextOffset:null,companyLookup:{status:'unverified'}});
+ fireEvent.click(screen.getByRole('button',{name:'Find jobs'}));
+ expect(await screen.findByText(/Couldn’t verify this employer/)).toBeVisible();
+ fireEvent.change(screen.getByRole('textbox',{name:'Official careers link (optional)'}),{target:{value:'https://employer.example/careers'}});
+ fireEvent.click(screen.getByRole('button',{name:'Check careers site'}));
+ await waitFor(()=>expect(mocks.search).toHaveBeenLastCalledWith(expect.objectContaining({
+  mode:'company',query:'Unknown employer',officialUrl:'https://employer.example/careers',
+ }),expect.any(AbortSignal)));
+});

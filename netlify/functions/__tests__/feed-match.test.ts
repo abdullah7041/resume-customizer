@@ -98,14 +98,15 @@ describe('feed-match', () => {
   });
   it('authorizes open catalogue jobs without follows only when catalogue discovery is enabled', async () => {
     vi.stubEnv('JOB_CATALOGUE_ENABLED', 'true');
-    const posting = query({ data: { id: 'posting-1', description: 'AI engineering experience required.' }, error: null });
+    const posting = query({ data: { id: 'posting-1', company_id: 'catalogue-company', description: 'AI engineering experience required.' }, error: null });
+    const employer = query({ data: { catalog_enabled: true }, error: null });
     fromMock.mockImplementation((table: string) => table === 'user_tracked_companies'
       ? query({ data: [], error: null })
-      : table === 'ats_companies' ? query({ data: [{ id: 'catalogue-company' }], error: null }) : posting);
+      : table === 'ats_companies' ? employer : posting);
     const input = { postingId: '11111111-1111-4111-8111-111111111111', resumes: [{ id: 'a', fingerprint: 'a', text: 'resume' }] };
     try {
       expect((await invoke(input)).statusCode).toBe(200);
-      expect(posting.in).toHaveBeenCalledWith('company_id', ['catalogue-company']);
+      expect(employer.eq).toHaveBeenCalledWith('id', 'catalogue-company');
       expect(posting.is).toHaveBeenCalledWith('closed_at', null);
       vi.stubEnv('JOB_CATALOGUE_ENABLED', 'false');
       expect((await invoke(input)).statusCode).toBe(404);
@@ -198,4 +199,20 @@ describe('feed-match', () => {
     expect(body.failures[0]).toMatchObject({ resumeId: 'resume', code: 'quota_unavailable' });
     expect(processMatchOnlyMock).not.toHaveBeenCalled();
   });
+});
+
+it('allows checking a verified discovered employer without following it', async () => {
+  vi.stubEnv('JOB_CATALOGUE_ENABLED', 'true');
+  const employer = query({ data: {catalog_enabled:false, company_search_names:['mirai'], board_verified_at:'2026-12-03T00:00:00Z'}, error: null });
+  fromMock.mockImplementation((table: string) => {
+    if (table === 'user_tracked_companies') return query({data:[],error:null});
+    if (table === 'ats_companies') return employer;
+    if (table === 'job_postings') return query({data:{id:'posting-1',company_id:'mirai',description:'Technical requirements.'},error:null});
+    return query({data:null,error:null});
+  });
+  const input = { postingId:'11111111-1111-4111-8111-111111111111',resumes:[{id:'cv',fingerprint:'sample',text:'Sample CV text'}] };
+  try {
+    expect((await invoke(input)).statusCode).toBe(200);
+    expect(employer.eq).toHaveBeenCalledWith('id','mirai');
+  } finally { vi.unstubAllEnvs(); }
 });
