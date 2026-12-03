@@ -634,3 +634,35 @@ describe('openrouter-client fallback and timeout behavior', () => {
     expect(error.message).toContain('automatically retried on the client');
   });
 });
+
+it('sends a closed strict schema at every object in the Arabic Optimize request', async () => {
+  const { callOpenRouter } = await importClient();
+  const { aiContracts } = await import('../ai-contracts/contracts/index.js');
+  const { jsonSchema } = aiContracts.optimize;
+  const invalidObjects = [];
+  function inspect(node, path) {
+    if (node.type === 'object') {
+      if (node.additionalProperties !== false) invalidObjects.push(path);
+      expect([...node.required].sort()).toEqual(Object.keys(node.properties).sort());
+      for (const [name, child] of Object.entries(node.properties)) inspect(child, path + '.' + name);
+    }
+    if (node.type === 'array') inspect(node.items, path + '[]');
+  }
+  vi.stubGlobal('fetch', vi.fn(async (_url, request) => {
+    const body = JSON.parse(request.body);
+    expect(body.provider).toEqual({ require_parameters: true });
+    expect(body.response_format.json_schema.strict).toBe(true);
+    inspect(body.response_format.json_schema.schema, 'optimize');
+    return invalidObjects.length
+      ? jsonResponse(400, { error: { message: 'Invalid strict response schema' } })
+      : jsonResponse(200, { choices: [{ message: { content: '{}' } }] });
+  }));
+  try {
+    await expect(callOpenRouter('flash', [{ role: 'user', content: 'إعداد تقارير Excel لوظيفة في الرياض' }],
+      jsonSchema, { requireSchemaSupport: true, disableFallback: true })).resolves.toBe('{}');
+    expect(invalidObjects).toEqual([]);
+  } finally {
+    vi.unstubAllGlobals();
+    process.env = { ...ORIGINAL_ENV };
+  }
+});

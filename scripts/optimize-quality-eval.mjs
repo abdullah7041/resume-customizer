@@ -38,7 +38,7 @@ import { parseAiJson } from '../netlify/lib/ai-contracts/json.js';
 import { taggedBlock } from '../netlify/lib/ai-contracts/prompt.js';
 import {
   APPROXIMATE_PRICING_SNAPSHOT_DATE,
-  MODELS,
+  OPTIMIZE_MODEL,
 } from '../netlify/lib/model-registry.js';
 import {
   aggregateGoldAttempts,
@@ -75,13 +75,13 @@ const rawArgv = process.argv.slice(2);
 const cli = parseArgs(rawArgv);
 const DRY_RUN = cli._flags.has('dryRun');
 const FIXTURES_DIR = cli.fixtures ? cli.fixtures : join(__dirname, 'benchmark-fixtures');
-const BASELINE_MODEL = cli.baseline || 'google/gemini-2.5-flash';
+const BASELINE_MODEL = cli.baseline || OPTIMIZE_MODEL;
 // Comma-separated to test several candidate models against prod/prod_aa in ONE run.
 const CANDIDATE_MODELS = cli.candidate
   ? cli.candidate.split(',').map(s => s.trim()).filter(Boolean)
   : [];
 const evaluationOptions = parseOptimizeGoldEvaluatorOptions({
-  defaultModelId: MODELS.flash,
+  defaultModelId: OPTIMIZE_MODEL,
   argv: rawArgv,
 });
 const sharedEvaluationRequested = evaluationOptions.matrixRequested;

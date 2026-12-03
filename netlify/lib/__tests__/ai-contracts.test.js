@@ -137,7 +137,7 @@ describe('AI contract layer', () => {
       expect(prompt).not.toMatch(/<resume_text>\n/);
     }
   });
-  it('bounds background Optimize to one provider attempt within the worker lifetime', () => {
+  it('bounds background Optimize requests to the worker lifetime and disables provider fallback', () => {
     for (const id of ['optimize', 'optimize_stream']) {
       expect(aiContracts[id].timeoutMs).toBeLessThan(900000);
       expect(aiContracts[id].disableFallback).toBe(true);
@@ -1002,4 +1002,37 @@ it('makes one corrective Optimize request and still rejects a second invalid res
   expect(callOpenRouterMock).toHaveBeenCalledTimes(2);
   expect(callOpenRouterMock.mock.calls[0][3]).toMatchObject({ requireSchemaSupport: true });
   expect(callOpenRouterMock.mock.calls[1][1].at(-1).content).not.toContain('invalid');
+});
+
+it('distinguishes an Optimize provider refusal from a rejected provider response', async () => {
+  callOpenRouterMock.mockReset().mockRejectedValueOnce(Object.assign(new Error('fixture refusal'), { status: 400 }));
+  await expect(executeAiContract('optimize', { resumeText: 'أعددت تقارير Excel', jobDescription: 'محلل في الرياض' }))
+    .rejects.toMatchObject({ code: 'AI_PROVIDER_ERROR', status: 502 });
+  expect(callOpenRouterMock).toHaveBeenCalledTimes(1);
+});
+
+it('keeps malformed provider text out of initial and corrective attempt diagnostics', async () => {
+  const marker = 'PRIVATE_ARABIC_CV';
+  const logs = [vi.spyOn(console, 'warn'), vi.spyOn(console, 'error'), vi.spyOn(console, 'info')];
+  try {
+    callOpenRouterMock.mockReset().mockResolvedValue(marker);
+    await expect(executeAiContract('optimize', { resumeText: marker, jobDescription: 'محلل في الرياض' }))
+      .rejects.toMatchObject({ code: 'AI_CONTRACT_JSON_PARSE_FAILED' });
+    expect(callOpenRouterMock).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(logs.flatMap(log => log.mock.calls))).not.toContain(marker.slice(0, 8));
+  } finally {
+    logs.forEach(log => log.mockRestore());
+  }
+});
+
+it.each(['optimize', 'optimize_stream'])('routes %s away from the retired Flash endpoint', async id => {
+  callOpenRouterMock.mockReset().mockImplementation((_tier, _messages, _schema, options) => {
+    // OpenRouter's 2026-12-03 endpoint inventory had zero routes for 2.5 Flash.
+    if (options.modelId !== 'google/gemini-3.5-flash-lite') {
+      throw Object.assign(new Error('No endpoints found for model'), { status: 404 });
+    }
+    return 'null';
+  });
+  await expect(executeAiContract(id, { resumeText: 'أعددت تقارير Excel', jobDescription: 'محلل في الرياض' },
+    { retryValidation: false })).rejects.toMatchObject({ validationCodes: ['invalid_type'] });
 });
