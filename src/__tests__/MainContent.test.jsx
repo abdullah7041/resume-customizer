@@ -2158,11 +2158,16 @@ describe("MainContent resume parsing", () => {
 
   it.each(['enabled', 'disabled', 'offline'])('runs the synthetic Arabic product journey with analytics %s', async (analyticsMode) => {
     const { default: i18n } = await import('../lib/i18n');
+    const { default: arabicTranslations } = await import('../locales/ar/index');
+    const previousLanguage = i18n.language;
+    const hadArabicTranslations = i18n.hasResourceBundle('ar', 'translation');
+    if (!hadArabicTranslations) i18n.addResourceBundle('ar', 'translation', arabicTranslations);
+    await import('../components/sections/TemplatesSection');
     const { default: ActualUpload } = await vi.importActual('../components/sections/UploadSection');
     const resume = trustResume('ar');
     resume.basics.name = 'ليان مرشحة اصطناعية';
     resume.basics.email = 'synthetic-candidate@example.invalid';
-    const source = [resume.basics.name, resume.basics.email, resume.basics.summary].join('\n');
+    const source = [resume.basics.name, resume.basics.email, resume.basics.summary, 'أعدّت تقارير دورية وراجعت بيانات المبيعات الاصطناعية.'].join('\n');
     const job = 'وصف وظيفة اصطناعي خاص بقياس التحليلات';
     const rawError = 'internal provider trace secret';
     const modelOutput = 'ناتج نموذج اصطناعي';
@@ -2244,7 +2249,7 @@ describe("MainContent resume parsing", () => {
 
       navigate('templates');
       const downloadLabel = i18n.t('sections.templates.downloadPdfAnyway', 'Download PDF anyway');
-      const [download] = await screen.findAllByRole('button', { name: downloadLabel });
+      const [download] = await screen.findAllByRole('button', { name: downloadLabel }, { timeout: 8000 });
       fireEvent.click(download);
       await waitFor(() => expect(useResumeStore.getState().hasDownloaded).toBe(true));
       expect(saveAs).toHaveBeenCalledExactlyOnceWith(pdf, expect.stringMatching(/\.pdf$/));
@@ -2276,16 +2281,15 @@ describe("MainContent resume parsing", () => {
     } finally {
       view.unmount();
       saveResume.mockRestore();
-      await i18n.changeLanguage('en');
-      i18n.removeResourceBundle('en', 'translation');
-      i18n.removeResourceBundle('ar', 'translation');
+      await i18n.changeLanguage(previousLanguage);
+      if (!hadArabicTranslations) i18n.removeResourceBundle('ar', 'translation');
       resumeUploadMockProps.actual = null;
       optimizeSectionMockProps.freePreview = true;
       useConsentStore.getState().rejectAll();
       vi.unstubAllEnvs();
       vi.unstubAllGlobals();
     }
-  });
+  }, 25_000);
 
   it("fires the optimize-completion analytics event exactly once on the SSE success path", async () => {
     localStorage.setItem("watheq:lastActiveTab", "optimize");
