@@ -2,6 +2,20 @@
 
 The scheduled heartbeat stopped before sending its GET. `vars.AUTOFIX_ENABLED` resolved to an empty string. The repository and the `autofix` environment both lacked that variable. The unscoped claim job also needs the repository variable. The environment listed the origin variable and probe secret by name. [Heartbeat run 47284718061](https://github.com/abdullah7041/resume-customizer/actions/runs/47284718061)
 
+## Public fixture result
+
+The [hosted qualification](https://github.com/abdullah7041/watheq-autofix-qualification/actions/runs/47398083194) passed at fixture SHA `6adb14264713e9c058c4baf89c421af93ca9de4d`. The public repository used a small synthetic Optimize implementation. The full historical application regression ran locally as recorded below. The repair container received a deterministic candidate, and both budget responses and provider HTTP responses were simulated. GitHub dispatch, the Docker verifier, artifact handoff and PR creation ran against the actual sandbox. Every signed POST returned HTTP 202.
+
+| Incident | Decision | Matching PRs |
+|---|---|---|
+| [Reproduced 163](https://github.com/abdullah7041/watheq-autofix-qualification/actions/runs/47398424247) | Expected red assertion followed by green, publisher created [draft PR 1](https://github.com/abdullah7041/watheq-autofix-qualification/pull/1) | 1 |
+| [Byte-identical replay](https://github.com/abdullah7041/watheq-autofix-qualification/actions/runs/47398808660) | Existing PR, publisher skipped | 1 |
+| [Unreproduced 164](https://github.com/abdullah7041/watheq-autofix-qualification/actions/runs/47398867017) | Publisher skipped | 0 |
+| [Ineffective 165](https://github.com/abdullah7041/watheq-autofix-qualification/actions/runs/47399109593) | Independent verification failed, publisher skipped | 0 |
+| [Exhausted budget](https://github.com/abdullah7041/watheq-autofix-qualification/actions/runs/47398120591) and [unconfirmed budget](https://github.com/abdullah7041/watheq-autofix-qualification/actions/runs/47398268670) | Repair agent and publisher skipped | 0 each |
+
+GitHub reported one PR across all states, authored by `github-actions[bot]`, open as a draft and unmerged. Sandbox main required one code-owner approval with an empty bypass list. Production credentials, a live provider, live agent patch generation, merge and deployment were outside this synthetic qualification.
+
 ## Synthetic Optimize trace
 
 The same Vitest file, `netlify/functions/__tests__/autofix-163.test.ts`, ran in separate worktrees. The test intercepted provider HTTP and supplied synthetic data. The second assertion exercised the Optimize worker with a stubbed authenticated account and debit function.
@@ -22,7 +36,7 @@ A loopback HTTP client signed the synthetic Optimize alert and sent identical by
 
 The approved private target was `abdullah7041/watheq-autofix-qualification`. GitHub returned HTTP 403 for both rulesets and branch protection on an existing private repository under that owner, explicitly requiring an upgrade or public visibility. The current GitHub session could not read metered usage. Qualification stopped before private repository creation, paid changes or dispatch. The host also lacked a usable Docker runner for the independent verification job.
 
-A hosted run URL, publisher-created draft PR URL, replay PR count and failed-candidate PR counts remain outstanding. Production configuration, merge and deployment were outside this run.
+At the end of the private rehearsal the hosted run and PR counts were outstanding. Production configuration, merge and deployment were outside this run.
 
 ## Standalone sandbox, local rehearsal
 
@@ -31,4 +45,4 @@ The local sandbox seed `a278a6b` has no Git remote. Its manual driver checks the
 - The production budget evaluator returned `ready`, `budget_exhausted` and `budget_unconfirmed` from the synthetic key responses.
 - The unreproduced case left the checkout clean. The ineffective patch failed both regression tests. The valid candidate passed both, and the trusted collector emitted one test patch and one source patch.
 - The repaired sandbox passed lint, both TypeScript projects, the two targeted regression tests and 110 companion Optimize tests locally.
-- The actual publication script pushed its repair branch to a local bare remote. The GitHub CLI double observed one draft creation request, and the generated body contained the run link, fixture SHA and red/green evidence. The fixture main SHA stayed unchanged. The Docker verifier, real GitHub draft flag and hosted replay and failure decisions still require the private hosted run.
+- The actual publication script pushed its repair branch to a local bare remote. The GitHub CLI double observed one draft creation request, and the generated body contained the run link, fixture SHA and red/green evidence. The fixture main SHA stayed unchanged. The subsequent public fixture run exercised the Docker verifier, GitHub publisher and replay and failure controls.
