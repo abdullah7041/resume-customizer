@@ -43,7 +43,7 @@ class Analytics {
      * Only initializes if the user has consented to analytics.
      */
     async init() {
-        if (this.initialized || !MIXPANEL_TOKEN) {
+        if (import.meta.env.VITE_POSTHOG_PREVIEW_ENABLED === 'true' || this.initialized || !MIXPANEL_TOKEN) {
             return;
         }
 

@@ -2,6 +2,10 @@
   "privacy": {
     "title": "Privacy Policy",
     "lastUpdated": "Last Updated",
+    "productAnalytics": {
+      "title": "Product analytics",
+      "allow": "Allow optional product analytics"
+    },
     "sections": {
       "intro": {
         "title": "Introduction",
@@ -82,6 +86,7 @@
       },
       "providers": {
         "title": "Service Providers and Sharing",
+        "previewContent": "Supabase supports accounts and application data, Netlify hosts the service, OpenRouter and Google provide requested AI analysis, Sentry handles scrubbed diagnostics, and Resend sends service emails. If you allow optional analytics in this preview, PostHog receives the outcome, interface language, duration, release and a fixed failure code for attempts to import a CV, optimize it or download a PDF. A random code links attempts for up to 30 minutes in this tab. The analytics relay sends no CV or job text, account details or visitor IP to PostHog.",
         "content": "Data may be processed by Supabase for accounts and application data; Netlify for hosting and server functions; OpenRouter and Google for requested AI analysis; Sentry for security and error diagnostics with data scrubbing; Mixpanel for optional consent-based analytics; and Resend for service emails. We do not sell personal data. Each provider receives only the data needed for its function, subject to its contract and retention controls."
       },
       "contact": {

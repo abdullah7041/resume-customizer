@@ -60,6 +60,7 @@ import { GlassCard } from "../ui/GlassCard";
 import { ParallaxContainer } from "../ui/ParallaxSection";
 import { attachExportToJobApplication, createJobApplication, updateJobApplication } from "@/services/pipeline";
 import { shouldAutoSaveJob } from "@/lib/utils/pipelineAutoSave";
+import { resetAnalyticsFlow, startFunnelAttempt } from '@/services/productAnalytics';
 import { analytics } from "../../services/analytics";
 import type { ExtractedJobCriteria, ExtractedJobMetadata, JobApplication } from "@/types/pipeline";
 import type { ResumeTruthCheckResult } from "../../types/truth-check";
@@ -934,6 +935,7 @@ export default function MainContent() {
     const active = libraryEntries.find(entry => entry.id === activeResumeId);
     if (!active) {
       if (projectedResumeId.current) {
+        resetAnalyticsFlow();
         projectedResumeId.current = null;
         setResumeData('');
         useResumeStore.getState().resetForNewUpload();
@@ -941,6 +943,7 @@ export default function MainContent() {
       return;
     }
     if (projectedResumeId.current === active.id) return;
+    resetAnalyticsFlow();
 
     const previous = libraryEntries.find(entry => entry.id === projectedResumeId.current);
     const previousKey = previous ? `${previous.id}:${previous.fingerprint}` : null;
@@ -1562,6 +1565,7 @@ export default function MainContent() {
   }, [pushToast, resetPipelineContext, setJobDescription, t]);
 
   const handleClearResume = useCallback(() => {
+    resetAnalyticsFlow();
     if (typeof window === "undefined") return;
     // The store holds the parsed CV; this component holds the text that gates the
     // tabs. Clearing one and not the other left the app disagreeing with itself —
@@ -2069,6 +2073,7 @@ export default function MainContent() {
       if (!isCurrentOptimize(request)) return null;
       const { resumeText, jobDescription, language } = request.input;
       if (!resumeText || !jobDescription) return null;
+      const finishOptimize = startFunnelAttempt('optimize_finished', language);
       const recovery = retryOptimizeArgs.current?.recovery;
       if (recovery) ({ workHistory, userClarifications, userHardStops } = recovery);
       try {
@@ -2324,6 +2329,7 @@ export default function MainContent() {
 
         setFlowProgress(100);
         scheduleTimeout(() => { if (isCurrentOptimize(request)) setFlowProgress(0); }, 900);
+        finishOptimize();
         return result;
       } catch (error: any) {
         if (!isCurrentOptimize(request)) return null;
@@ -2372,6 +2378,14 @@ export default function MainContent() {
           { id: TOAST_IDS.optimize }
         );
 
+        if (!pending) {
+          finishOptimize(noEdits ? 'no_verified_edits'
+            : error.isBillingStateUnknown ? 'result_unconfirmed'
+            : status === 401 || status === 403 ? 'auth_required'
+            : status === 429 ? 'rate_limited'
+            : status === 408 || status === 504 || code === 'OPTIMIZE_TIMEOUT' || code === 'AI_TIMEOUT' ? 'timeout'
+            : 'optimize_failed');
+        }
         throw error;
       } finally {
         request.inFlight = false;

@@ -1,5 +1,6 @@
 import { privateStorage } from '@/lib/auth/privateSession';
 import { useState, useCallback, useRef, useEffect } from 'react';
+import { startFunnelAttempt } from '@/services/productAnalytics';
 import { useTranslation } from 'react-i18next';
 import { Check, ChevronDown, FileText } from 'lucide-react';
 import UploadCard, { isDocumentFile, isPlainTextFile, MAX_SIZE_BYTES } from '../ui/UploadCard';
@@ -54,7 +55,7 @@ export default function UploadSection({
     onToast,
     onClear,
 }: UploadSectionProps) {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
     const [file, setFile] = useState<File | null>(null);
     const [batchFiles, setBatchFiles] = useState<File[]>([]);
     const [batchRows, setBatchRows] = useState<Array<{ name: string; state: 'pending' | 'reading' | 'saved' | 'failed' | 'skipped'; message?: string }>>([]);
@@ -132,7 +133,8 @@ export default function UploadSection({
             title: err.message,
             description: err.hint,
         });
-    }, [onToast]);
+        startFunnelAttempt('cv_import_finished', i18n?.language, 'isolated')('invalid_input');
+    }, [i18n?.language, onToast]);
 
     const handleCancel = useCallback(() => {
         if (batchRunning.current) {
@@ -179,6 +181,7 @@ export default function UploadSection({
                     update();
                     continue;
                 }
+                const finishImport = startFunnelAttempt('cv_import_finished', i18n?.language, 'isolated');
                 row.state = 'reading';
                 update();
                 try {
@@ -200,15 +203,19 @@ export default function UploadSection({
                             update();
                         },
                     });
-                    if (controller.signal.aborted) { row.state = 'skipped'; row.message = t('upload.batch.cancelled', 'Cancelled'); update(); continue; }
+                    if (controller.signal.aborted) { finishImport('cancelled'); row.state = 'skipped'; row.message = t('upload.batch.cancelled', 'Cancelled'); update(); continue; }
                     const data = result?.data ?? result;
                     if (!data?.basics || typeof result?.plainText !== 'string' || !result.plainText.trim()) throw Object.assign(new Error(t('upload.batch.empty', 'No readable resume was returned.')), { code: 'resume/unreadable-file', status: 422 });
                     await useResumeLibraryStore.getState().saveResume({ parsedResume: data, plainText: result.plainText, sourceFileName: selected.name }, { activate: false });
                     row.state = 'saved';
                     row.message = t('upload.batch.saved', 'Saved to your library');
+                    finishImport();
                 } catch (failure) {
                     row.state = controller.signal.aborted ? 'skipped' : 'failed';
                     authStopped = isAuthRequiredError(failure);
+                    const status = (failure as { status?: number } | null)?.status;
+                    finishImport(controller.signal.aborted ? 'cancelled' : authStopped ? 'auth_required'
+                        : status === 413 || status === 415 ? 'invalid_input' : status === 422 ? 'unreadable' : 'import_failed');
                     row.message = controller.signal.aborted ? t('upload.batch.cancelled', 'Cancelled')
                         : authStopped ? t('toasts.signInRequiredDesc', 'Please sign in to securely process your resume.')
                             : failure instanceof Error ? failure.message : t('upload.batch.failed', 'Could not import this resume.');
@@ -249,12 +256,15 @@ export default function UploadSection({
                 title: t('upload.library.limitTitle', 'Resume library is full'),
                 description: t('upload.library.limitDescription', 'Remove one of your five saved resumes before adding another.'),
             });
+            startFunnelAttempt('cv_import_finished', i18n?.language, 'isolated')('library_full');
             return;
         }
 
         const startTime = performance.now();
         const fileType = inputFile?.type || 'text/plain';
         const controller = new AbortController();
+        const finishImport = startFunnelAttempt('cv_import_finished', i18n?.language, 'new');
+        controller.signal.addEventListener('abort', () => finishImport('cancelled'), { once: true });
 
         // Track upload started
         analytics.track('resume_upload_started', { file_type: fileType });
@@ -330,16 +340,19 @@ export default function UploadSection({
             setPastedText('');
             setFile(null);
             privateStorage.removeItem('watheq:pasteDraft');
+            finishImport();
             return true;
         } catch (err) {
             // Handle user-initiated cancellation silently
             if (err && (err as Error & { cancelled?: boolean }).cancelled) {
+                finishImport('cancelled');
                 return;
             }
 
             if (!parseRequestActive.current) return;
 
             if (isAuthRequiredError(err)) {
+                finishImport('auth_required');
                 const authRequiredTitle = t('toasts.signInRequired', 'Sign in required');
                 const authRequiredMessage = t(
                     'toasts.signInRequiredDesc',
@@ -374,6 +387,7 @@ export default function UploadSection({
 
             // Track failed upload
             analytics.trackUpload(fileType, false, undefined, message);
+            finishImport(isUnreadable ? 'unreadable' : errStatus === 413 || errStatus === 415 ? 'invalid_input' : 'import_failed');
 
             if (!parseNotificationsHandled) onToast({
                 type: 'danger',
@@ -388,7 +402,7 @@ export default function UploadSection({
                 abortControllerRef.current = null;
             }
         }
-    }, [file, libraryEntries.length, onBeforeParseResume, onParseResume, onToast, parseNotificationsHandled, pastedText, resetForNewUpload, setOriginalResume, setParsedResumeText, t]);
+    }, [file, i18n?.language, libraryEntries.length, onBeforeParseResume, onParseResume, onToast, parseNotificationsHandled, pastedText, resetForNewUpload, setOriginalResume, setParsedResumeText, t]);
 
     const fileName = batchFiles.length ? batchFiles.map(selected => selected.name).join(', ') : file?.name || resumeDocument?.fileName || '';
     const disabled = !file && !pastedText && !resumeDocument?.plainText;
