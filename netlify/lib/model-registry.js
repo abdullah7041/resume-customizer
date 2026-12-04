@@ -13,16 +13,13 @@
 // ---------------------------------------------------------------------------
 const MODELS = {
   lite:  'google/gemini-2.5-flash-lite',
-  flash: 'google/gemini-2.5-flash',
+  flash: 'google/gemini-3.5-flash-lite',
 };
-
-// OpenRouter no longer lists an endpoint for 2.5 Flash. Qualify each feature separately.
-export const OPTIMIZE_MODEL = 'google/gemini-3.5-flash-lite';
 
 // Direct Google fallback IDs (without the google/ prefix)
 const GEMINI_MODELS = {
   lite:  'gemini-2.5-flash-lite',
-  flash: 'gemini-2.5-flash',
+  flash: 'gemini-3.5-flash-lite',
 };
 
 // ---------------------------------------------------------------------------
@@ -30,7 +27,6 @@ const GEMINI_MODELS = {
 // ---------------------------------------------------------------------------
 const SUPPORTED_BENCHMARK_MODELS = [
   'google/gemini-2.5-flash-lite',
-  'google/gemini-2.5-flash',
   'google/gemini-3.1-flash-lite',
   'google/gemini-3.5-flash-lite',
   'google/gemini-3.5-flash',

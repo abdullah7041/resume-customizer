@@ -1,7 +1,7 @@
 import { labelOptimizeSources } from './optimize-source-labels.js';
 import { executeAiContract } from './ai-contracts/executor.js';
 import { MAX_PARSE_INPUT_CHARS } from './ai-contracts/contracts/index.js';
-import { MODELS, OPTIMIZE_MODEL } from './model-registry.js';
+import { MODELS } from './model-registry.js';
 import { summarizeErrorForLog } from './sentry.js';
 import { suppressHardStopClaims } from './hard-stop-suppression.js';
 import {
@@ -137,7 +137,7 @@ export async function optimizeResume(resumeText, jobDescription, language = 'en'
   }
 
   try {
-    console.log(`[OpenRouter] Optimizing with ${options.modelId || OPTIMIZE_MODEL} (resume: ${trimmedResume.length} chars, JD: ${trimmedJD.length} chars)`);
+    console.log(`[OpenRouter] Optimizing with ${options.modelId || MODELS.flash} (resume: ${trimmedResume.length} chars, JD: ${trimmedJD.length} chars)`);
     const labels = labelOptimizeSources(options.evidenceSources ?? []);
     const result = await executeAiContract(contractId, {
       resumeText: trimmedResume,

@@ -11,19 +11,20 @@ describe('model-registry', () => {
     delete process.env.WATHEQ_AI_MODEL_OVERRIDE_OPTIMIZE;
   });
 
-  it('exports current production defaults unchanged', async () => {
+  it('routes Flash to the supported replacement on both providers', async () => {
     const { GEMINI_MODELS, MODELS } = await import('../model-registry.js');
     expect(MODELS.lite).toBe('google/gemini-2.5-flash-lite');
-    expect(MODELS.flash).toBe('google/gemini-2.5-flash');
+    expect(MODELS.flash).toBe('google/gemini-3.5-flash-lite');
     expect(GEMINI_MODELS).toEqual({
       lite: 'gemini-2.5-flash-lite',
-      flash: 'gemini-2.5-flash',
+      flash: 'gemini-3.5-flash-lite',
     });
   });
 
   it('allows every approved benchmark candidate without changing production routing', async () => {
     const { SUPPORTED_BENCHMARK_MODELS } = await import('../model-registry.js');
 
+    expect(SUPPORTED_BENCHMARK_MODELS).not.toContain('google/gemini-2.5-flash');
     expect(SUPPORTED_BENCHMARK_MODELS).toEqual(expect.arrayContaining([
       'google/gemini-3.5-flash-lite',
       'google/gemini-3.1-flash-lite',

@@ -8,7 +8,7 @@ vi.mock('../openrouter-client.js', () => ({
   callOpenRouter: callOpenRouterMock,
   MODELS: {
     lite: 'google/gemini-2.5-flash-lite',
-    flash: 'google/gemini-2.5-flash',
+    flash: 'google/gemini-3.5-flash-lite',
   },
 }));
 

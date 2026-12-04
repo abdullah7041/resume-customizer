@@ -1,4 +1,4 @@
-import { OPTIMIZE_MODEL } from '../../model-registry.js';
+import { MODELS } from '../../model-registry.js';
 import { z } from 'zod';
 import { feedProfileContract } from './feed-profile.js';
 import { taggedBlock, optionalTaggedBlock, buildMessages } from '../prompt.js';
@@ -1373,7 +1373,7 @@ export const aiContracts = {
   optimize: {
     id: 'optimize',
     modelType: 'flash',
-    modelId: OPTIMIZE_MODEL,
+    modelId: MODELS.flash,
     jsonSchema: optimizeJsonSchema,
     outputSchema: optimizeOutput,
     legacyOutputSchema: optimizeLegacyOutput,
@@ -1395,7 +1395,7 @@ export const aiContracts = {
   optimize_stream: {
     id: 'optimize_stream',
     modelType: 'flash',
-    modelId: OPTIMIZE_MODEL,
+    modelId: MODELS.flash,
     jsonSchema: optimizeJsonSchema,
     outputSchema: optimizeOutput,
     legacyOutputSchema: optimizeLegacyOutput,

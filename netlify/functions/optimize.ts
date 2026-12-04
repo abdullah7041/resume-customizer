@@ -14,7 +14,7 @@ import { detectVulnerabilities } from "../lib/vulnerability-detector.js";
 import { buildOptimizeCacheKey, getCached, setCached } from "../lib/redis-cache.js";
 import { buildEvidenceBackedOptimizationCards, calculateScores, hasCurrentEvidenceCards } from "../lib/optimize-cards.js";
 import { buildRequestEvidenceSources, evidenceInputOmissions, requestEvidenceResumeText } from "../lib/optimization-evidence.js";
-import { OPTIMIZE_MODEL } from "../lib/model-registry.js";
+import { MODELS } from "../lib/model-registry.js";
 
 initSentry();
 
@@ -394,7 +394,7 @@ export const runOptimization = async (event: HandlerEvent, deploy?: { context: s
         hasOptimization: !!optimization,
         hadBulletImprovements: bulletImprovements?.length > 0,
         hasJobDescription: Boolean(jobText && jobText.trim().length > 0),
-        model: OPTIMIZE_MODEL,
+        model: MODELS.flash,
         latencyMs: Date.now() - startTime,
       }
     };

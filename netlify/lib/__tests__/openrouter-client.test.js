@@ -128,13 +128,13 @@ describe('openrouter-client fallback and timeout behavior', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(mocks.recordAiUsageEvent).toHaveBeenCalledWith(expect.objectContaining({
       provider: 'openrouter',
-      model: 'google/gemini-2.5-flash',
+      model: 'google/gemini-3.5-flash-lite',
       success: false,
       error_code: '502',
     }));
     expect(mocks.recordAiUsageEvent).toHaveBeenCalledWith(expect.objectContaining({
       provider: 'gemini',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       success: false,
       error_code: '500',
     }));
@@ -273,7 +273,7 @@ describe('openrouter-client fallback and timeout behavior', () => {
     expect(mocks.recordAiUsageEvent).toHaveBeenCalledWith(expect.objectContaining({
       feature_name: 'cover_letter',
       provider: 'gemini',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       success: false,
       error_code: '500',
     }));
