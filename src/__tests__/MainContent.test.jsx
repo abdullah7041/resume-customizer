@@ -2177,7 +2177,7 @@ describe("MainContent resume parsing", () => {
     const api = vi.fn((url, options) => {
       if (url === '/.netlify/functions/product-analytics') {
         requests.push(JSON.parse(options.body));
-        expect(options.credentials).toBe('omit');
+        expect(options.credentials).toBe('same-origin');
         expect(options.referrerPolicy).toBe('no-referrer');
         const request = new Request('https://preview.example.test' + url, options);
         Object.defineProperty(request, 'headers', { value: new Headers({
@@ -2196,6 +2196,7 @@ describe("MainContent resume parsing", () => {
     });
 
     vi.stubGlobal('fetch', api);
+    vi.stubEnv('VITE_DEPLOY_CONTEXT', 'deploy-preview');
     vi.stubEnv('VITE_POSTHOG_PREVIEW_ENABLED', String(analyticsMode !== 'disabled'));
     vi.stubEnv('POSTHOG_PREVIEW_ENABLED', 'true');
     vi.stubEnv('POSTHOG_PREVIEW_PROJECT_KEY', 'phc_local_stub');
@@ -2259,6 +2260,7 @@ describe("MainContent resume parsing", () => {
         expect(requests).toEqual([]);
         expect(captures).toEqual([]);
       } else {
+        await waitFor(() => expect(captures).toHaveLength(4));
         const flowId = requests[0]?.flow_id;
         expect(flowId).toMatch(/^[0-9a-f-]{36}$/);
         expect(requests).toEqual([
@@ -2267,7 +2269,6 @@ describe("MainContent resume parsing", () => {
           { event: 'optimize_finished', outcome: 'success' },
           { event: 'pdf_export_finished', outcome: 'success' },
         ].map(event => ({ ...event, flow_id: flowId, locale: 'ar', duration_ms: expect.any(Number) })));
-        await waitFor(() => expect(captures).toHaveLength(4));
         expect(captures).toEqual(requests.map(({ event, flow_id, ...props }) => ({
           api_key: 'phc_local_stub', event, distinct_id: flow_id,
           properties: { ...props, release: 'abcdef0123456789abcdef0123456789abcdef01',

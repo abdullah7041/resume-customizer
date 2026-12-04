@@ -215,7 +215,13 @@ const JOB_STORAGE_KEY = "watheq:lastJobDescription";
 const MATCH_RUBRIC_VERSION = 'match-v1';
 const OPTIMIZE_RUBRIC_VERSION = 'optimize-v1';
 type MatchRequest = { id: string; input: AssessmentInput; context?: AssessmentContext; failed?: boolean };
-type OptimizeRequest = { id: string; input: AssessmentInput; context?: AssessmentContext; inFlight: boolean };
+type OptimizeRequest = {
+  id: string;
+  input: AssessmentInput;
+  context?: AssessmentContext;
+  inFlight: boolean;
+  finishAnalytics: ReturnType<typeof startFunnelAttempt>;
+};
 
 const sameMatchInput = (left: AssessmentInput | undefined, right: AssessmentInput): boolean => {
   if (!left) return false;
@@ -2073,7 +2079,7 @@ export default function MainContent() {
       if (!isCurrentOptimize(request)) return null;
       const { resumeText, jobDescription, language } = request.input;
       if (!resumeText || !jobDescription) return null;
-      const finishOptimize = startFunnelAttempt('optimize_finished', language);
+      const finishOptimize = request.finishAnalytics;
       const recovery = retryOptimizeArgs.current?.recovery;
       if (recovery) ({ workHistory, userClarifications, userHardStops } = recovery);
       try {
@@ -2417,7 +2423,12 @@ export default function MainContent() {
       const input: AssessmentInput = { resumeText: resumeData.plainText, jobDescription,
         language: i18n.language === 'ar' ? 'ar' : 'en', kind: 'optimize',
         isOptimized: false, rubricVersion: OPTIMIZE_RUBRIC_VERSION };
-      const request: OptimizeRequest = { id: crypto.randomUUID(), input, inFlight: true };
+      const request: OptimizeRequest = {
+        id: crypto.randomUUID(),
+        input,
+        inFlight: true,
+        finishAnalytics: startFunnelAttempt('optimize_finished', input.language),
+      };
       optimizeRequest.current = request;
       latestOptimizeContext.current = null;
       try {
@@ -2428,6 +2439,7 @@ export default function MainContent() {
           optimizeRequest.current = null;
           pushToast({ type: 'danger', title: t('toasts.optimizationFailed'),
             description: t('toasts.contextUnavailable', 'Could not identify the current inputs. Please retry.') });
+          request.finishAnalytics('optimize_failed');
         }
         return null;
       }

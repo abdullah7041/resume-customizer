@@ -181,6 +181,39 @@ beforeEach(() => {
     useResumeStore.__setMockState({ originalResume: null, optimizations: [], optimizationOrigin: null, showOptimized: false, isSaudiNational: false, selectedTemplate: 'modern-professional', getActiveResume: () => null });
 });
 
+it.each(['success', 'failure'])('waits for the iOS PDF handoff before reporting %s', async outcome => {
+    const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPhone');
+    let reader;
+    const read = vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function () { reader = this; });
+    const click = vi.spyOn(window.HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const markDownloaded = useResumeStore.getState().setHasDownloaded;
+    markDownloaded.mockClear();
+    try {
+        renderWithProviders(<TemplateGallery resumeData={{ basics: { name: 'Synthetic Candidate' } }} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Download PDF', exact: true }));
+        await waitFor(() => expect(reader).toBeDefined());
+        expect(markDownloaded).not.toHaveBeenCalled();
+
+        await act(async () => {
+            if (outcome === 'success') Object.defineProperty(reader, 'result', { value: 'data:application/pdf;base64,VGVzdA==' });
+            reader.dispatchEvent(new ProgressEvent('loadend'));
+        });
+
+        if (outcome === 'success') {
+            expect(click).toHaveBeenCalledOnce();
+            expect(markDownloaded).toHaveBeenCalledExactlyOnceWith(true);
+        } else {
+            expect(click).not.toHaveBeenCalled();
+            expect(markDownloaded).not.toHaveBeenCalled();
+            expect(screen.getByRole('alert')).toHaveTextContent(/export failed/i);
+        }
+    } finally {
+        ua.mockRestore();
+        read.mockRestore();
+        click.mockRestore();
+    }
+});
+
 describe('Arabic PDF export notice', () => {
     it('ignores hidden Arabic text excluded from the PDF', () => {
         mockHiddenPreviewText = 'نورة';

@@ -1,3 +1,4 @@
+import { isPostHogPreviewEnabled } from '@/services/posthogPreview';
 import { useConsentStore } from '../lib/stores/consentStore';
 import type {
     FeedbackTrustToApply,
@@ -43,7 +44,7 @@ class Analytics {
      * Only initializes if the user has consented to analytics.
      */
     async init() {
-        if (import.meta.env.VITE_POSTHOG_PREVIEW_ENABLED === 'true' || this.initialized || !MIXPANEL_TOKEN) {
+        if (isPostHogPreviewEnabled() || this.initialized || !MIXPANEL_TOKEN) {
             return;
         }
 

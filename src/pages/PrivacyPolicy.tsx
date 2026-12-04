@@ -1,5 +1,5 @@
 import { useConsentStore } from '@/lib/stores/consentStore';
-import { isPostHogPreviewEnabled } from '@/services/productAnalytics';
+import { isPostHogPreviewEnabled } from '@/services/posthogPreview';
 import { useTranslation } from 'react-i18next';
 
 const PRIVACY_POLICY_EFFECTIVE_DATE = new Date('2026-08-15T00:00:00.000Z');

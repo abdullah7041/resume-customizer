@@ -2,12 +2,17 @@ import { getPrivateSessionRevision } from '@/lib/auth/privateSession';
 import { useConsentStore } from '@/lib/stores/consentStore';
 import { maxFunnelDurationMs, type FunnelError, type FunnelEvent } from '@/types/productAnalytics';
 
-export function isPostHogPreviewEnabled() {
-  return import.meta.env.VITE_POSTHOG_PREVIEW_ENABLED === 'true';
-}
+import { isPostHogPreviewEnabled } from '@/services/posthogPreview';
 
 const skip = () => {};
-let flow: { id: string; expiresAt: number; revision: string } | undefined;
+interface AnalyticsFlow {
+  id: string;
+  expiresAt: number;
+  revision: string;
+  delivery?: Promise<void>;
+}
+
+let flow: AnalyticsFlow | undefined;
 let flowRevision = 0;
 let consentRevision = 0;
 
@@ -45,7 +50,7 @@ function canCapture() {
     && !('globalPrivacyControl' in navigator && navigator.globalPrivacyControl === true);
 }
 
-function createFlow(now: number, revision: string) {
+function createFlow(now: number, revision: string): AnalyticsFlow {
   return { id: crypto.randomUUID(), expiresAt: now + maxFunnelDurationMs, revision };
 }
 
@@ -68,24 +73,32 @@ export function startFunnelAttempt(event: FunnelEvent, language: string | undefi
       finished = true;
       try {
         const ended = performance.now();
-        if (consent !== consentRevision || !canCapture() || getPrivateSessionRevision() !== revision
-          || (scope === 'current' && generation !== flowRevision)) return;
+        const stillAllowed = () => consent === consentRevision && canCapture()
+          && getPrivateSessionRevision() === revision && (scope !== 'current' || generation === flowRevision);
+        if (!stillAllowed()) return;
         const completedFlow = ended < attemptFlow.expiresAt ? attemptFlow : createFlow(ended, revision);
         if ((scope === 'new' && !error) || (scope === 'current' && flow === attemptFlow)) flow = completedFlow;
-        void fetch('/.netlify/functions/product-analytics', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'omit',
-          referrerPolicy: 'no-referrer',
-          redirect: 'error',
-          keepalive: true,
-          body: JSON.stringify({
-            event, flow_id: completedFlow.id, locale,
-            outcome: error ? 'failure' : 'success',
-            duration_ms: Math.min(Math.round(ended - started), maxFunnelDurationMs),
-            ...(error ? { error_code: error } : {}),
-          }),
-        }).catch(skip);
+        const send = async () => {
+          if (!stillAllowed() || performance.now() >= completedFlow.expiresAt) return;
+          await fetch('/.netlify/functions/product-analytics', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            // Netlify's access cookie is needed on protected previews. The relay builds a fresh request.
+            credentials: 'same-origin',
+            referrerPolicy: 'no-referrer',
+            redirect: 'error',
+            keepalive: true,
+            signal: AbortSignal.timeout(8000),
+            body: JSON.stringify({
+              event, flow_id: completedFlow.id, locale,
+              outcome: error ? 'failure' : 'success',
+              duration_ms: Math.min(Math.round(ended - started), maxFunnelDurationMs),
+              ...(error ? { error_code: error } : {}),
+            }),
+          });
+        };
+        // PostHog assigns timestamps at ingestion. Send one event at a time within a flow.
+        completedFlow.delivery = (completedFlow.delivery ? completedFlow.delivery.then(send) : send()).catch(skip);
       } catch { /* Analytics must never interrupt the workflow. */ }
     };
   } catch {

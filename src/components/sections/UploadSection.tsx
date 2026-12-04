@@ -70,6 +70,7 @@ export default function UploadSection({
     // Ref for tracking active parse request to support cancellation
     const parseRequestActive = useRef(false);
     const abortControllerRef = useRef<AbortController | null>(null);
+    const userCancelled = useRef(new WeakSet<AbortController>());
     useEffect(() => () => abortControllerRef.current?.abort(), []);
 
     useEffect(() => {
@@ -137,8 +138,10 @@ export default function UploadSection({
     }, [i18n?.language, onToast]);
 
     const handleCancel = useCallback(() => {
+        const controller = abortControllerRef.current;
+        if (controller) userCancelled.current.add(controller);
         if (batchRunning.current) {
-            abortControllerRef.current?.abort();
+            controller?.abort();
             return;
         }
         if (status === 'uploading' || status === 'parsing') {
@@ -203,7 +206,7 @@ export default function UploadSection({
                             update();
                         },
                     });
-                    if (controller.signal.aborted) { finishImport('cancelled'); row.state = 'skipped'; row.message = t('upload.batch.cancelled', 'Cancelled'); update(); continue; }
+                    if (controller.signal.aborted) { if (userCancelled.current.has(controller)) finishImport('cancelled'); row.state = 'skipped'; row.message = t('upload.batch.cancelled', 'Cancelled'); update(); continue; }
                     const data = result?.data ?? result;
                     if (!data?.basics || typeof result?.plainText !== 'string' || !result.plainText.trim()) throw Object.assign(new Error(t('upload.batch.empty', 'No readable resume was returned.')), { code: 'resume/unreadable-file', status: 422 });
                     await useResumeLibraryStore.getState().saveResume({ parsedResume: data, plainText: result.plainText, sourceFileName: selected.name }, { activate: false });
@@ -214,8 +217,12 @@ export default function UploadSection({
                     row.state = controller.signal.aborted ? 'skipped' : 'failed';
                     authStopped = isAuthRequiredError(failure);
                     const status = (failure as { status?: number } | null)?.status;
-                    finishImport(controller.signal.aborted ? 'cancelled' : authStopped ? 'auth_required'
-                        : status === 413 || status === 415 ? 'invalid_input' : status === 422 ? 'unreadable' : 'import_failed');
+                    if (controller.signal.aborted) {
+                        if (userCancelled.current.has(controller)) finishImport('cancelled');
+                    } else {
+                        finishImport(authStopped ? 'auth_required'
+                            : status === 413 || status === 415 ? 'invalid_input' : status === 422 ? 'unreadable' : 'import_failed');
+                    }
                     row.message = controller.signal.aborted ? t('upload.batch.cancelled', 'Cancelled')
                         : authStopped ? t('toasts.signInRequiredDesc', 'Please sign in to securely process your resume.')
                             : failure instanceof Error ? failure.message : t('upload.batch.failed', 'Could not import this resume.');
@@ -264,7 +271,9 @@ export default function UploadSection({
         const fileType = inputFile?.type || 'text/plain';
         const controller = new AbortController();
         const finishImport = startFunnelAttempt('cv_import_finished', i18n?.language, 'new');
-        controller.signal.addEventListener('abort', () => finishImport('cancelled'), { once: true });
+        controller.signal.addEventListener('abort', () => {
+            if (userCancelled.current.has(controller)) finishImport('cancelled');
+        }, { once: true });
 
         // Track upload started
         analytics.track('resume_upload_started', { file_type: fileType });
@@ -344,8 +353,7 @@ export default function UploadSection({
             return true;
         } catch (err) {
             // Handle user-initiated cancellation silently
-            if (err && (err as Error & { cancelled?: boolean }).cancelled) {
-                finishImport('cancelled');
+            if (controller.signal.aborted || (err as { cancelled?: boolean } | null)?.cancelled) {
                 return;
             }
 

@@ -8,6 +8,7 @@ vi.mock('../../netlify/lib/deploy-context.json', () => ({
 }));
 
 beforeEach(() => {
+  vi.stubEnv('VITE_DEPLOY_CONTEXT', 'deploy-preview');
   vi.stubEnv('VITE_POSTHOG_PREVIEW_ENABLED', 'true');
   vi.stubEnv('POSTHOG_PREVIEW_ENABLED', 'true');
   vi.stubEnv('POSTHOG_PREVIEW_PROJECT_KEY', 'phc_local_stub');
@@ -25,6 +26,7 @@ it('sends only the allowlisted capture envelope, once per terminal result', asyn
   const outgoing: { url: string; init: Parameters<typeof fetch>[1] }[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: Parameters<typeof fetch>[1]) => {
     if (url.startsWith('/')) {
+      expect(init.credentials).toBe('same-origin');
       const request = new Request('https://preview.example.test' + url, init);
       Object.defineProperty(request, 'headers', { value: new Headers({
         ...init.headers,
@@ -125,7 +127,7 @@ it('blocks production, disabled forwarding, and privacy signals at the relay', a
   expect(fetcher).not.toHaveBeenCalled();
 });
 
-it('rotates an expired flow without dropping a terminal result', () => {
+it('rotates an expired flow without dropping a terminal result', async () => {
   const fetcher = vi.fn(async (_url: string, _init: Parameters<typeof fetch>[1]) => new Response());
   vi.stubGlobal('fetch', fetcher);
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
@@ -135,11 +137,47 @@ it('rotates an expired flow without dropping a terminal result', () => {
     clock.mockReturnValue(30 * 60 * 1000);
     late();
     startFunnelAttempt('optimize_finished', 'ar')();
-    expect(fetcher).toHaveBeenCalledTimes(3);
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
     const ids = fetcher.mock.calls.map(([, init]) => JSON.parse(String(init.body)).flow_id);
     expect(ids[0]).not.toBe(ids[1]);
     expect(ids[1]).toBe(ids[2]);
   } finally {
     clock.mockRestore();
   }
+});
+
+it('leaves the browser relay off even if the preview flag reaches production', () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  vi.stubEnv('VITE_DEPLOY_CONTEXT', 'production');
+  startFunnelAttempt('cv_import_finished', 'ar', 'new')();
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('serializes delivery within a flow and drops queued events after consent is revoked', async () => {
+  let settleImport: (response: Response) => void;
+  const fetcher = vi.fn()
+    .mockImplementationOnce(() => new Promise<Response>(resolve => { settleImport = resolve; }))
+    .mockResolvedValue(new Response());
+  vi.stubGlobal('fetch', fetcher);
+
+  startFunnelAttempt('cv_import_finished', 'ar', 'new')();
+  startFunnelAttempt('optimize_finished', 'ar')();
+  await vi.waitFor(() => expect(fetcher).toHaveBeenCalled());
+  expect(fetcher).toHaveBeenCalledTimes(1);
+
+  settleImport(new Response(null, { status: 502 }));
+  await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+  expect(JSON.parse(fetcher.mock.calls[1][1].body).event).toBe('optimize_finished');
+
+  let settleOptimize: (response: Response) => void;
+  fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { settleOptimize = resolve; }));
+  startFunnelAttempt('optimize_finished', 'ar')();
+  await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
+  startFunnelAttempt('pdf_export_finished', 'ar')();
+  useConsentStore.getState().rejectAll();
+  settleOptimize(new Response());
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(fetcher).toHaveBeenCalledTimes(3);
 });

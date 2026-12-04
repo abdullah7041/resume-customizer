@@ -53,6 +53,14 @@ import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription, D
 
 const ResumeDiffView = lazy(() => import("./ResumeDiffView"));
 
+function readPdfDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('PDF read failed'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 const DRAG_HANDLE_KEYBOARD_STEP_PX = 12;
 const RECOVERY_BUTTON_CLASS = 'rounded-md border border-line bg-surface px-3 py-2 text-ink hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50';
 const storeExportInputs = () => {
@@ -696,24 +704,21 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
       stage = 'download';
       const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
+      const downloadName = typeof filename === 'string' && filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
       if (isIOS) {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          if (!isCurrentExport(attempt.id)) return;
-          const a = document.createElement('a');
-          a.style.display = 'none';
-          a.href = reader.result as string;
-          a.download = typeof filename === 'string' && filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          finishPdf(typeof reader.result === 'string' ? undefined : 'export_failed');
-        };
-        reader.readAsDataURL(blob);
+        const dataUrl = await readPdfDataUrl(blob);
+        if (!isCurrentExport(attempt.id)) return;
+        const anchor = document.createElement('a');
+        anchor.style.display = 'none';
+        anchor.href = dataUrl;
+        anchor.download = downloadName;
+        document.body.append(anchor);
+        anchor.click();
+        anchor.remove();
       } else {
-        saveAs(blob, typeof filename === 'string' && filename.endsWith('.pdf') ? filename : `${filename}.pdf`);
-        finishPdf();
+        saveAs(blob, downloadName);
       }
+      finishPdf();
 
       analytics.trackExportSuccess(attempt.templateId, 'pdf_text_checked');
       setPdfRecovery(null);
@@ -778,12 +783,7 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
       }
       const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       if (isIOS) {
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onloadend = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('PDF read failed'));
-          reader.onerror = () => reject(new Error('PDF read failed'));
-          reader.readAsDataURL(blob);
-        });
+        const dataUrl = await readPdfDataUrl(blob);
         if (!current()) return;
         const anchor = document.createElement('a');
         anchor.href = dataUrl; anchor.download = filename;
