@@ -1,19 +1,35 @@
 name: Watheq production incident verification
 on:
-  pull_request_target:
-    types: [closed]
-    branches: [main]
-permissions:
-  contents: read
-  pull-requests: read
+  push:
+    branches: [main, 'codex/limited-launch-*']
+permissions: {}
 jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      incident: ${{ steps.merge.outputs.incident }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - run: npm ci --ignore-scripts
+      - name: Verify release detection and probes offline
+        run: node --test scripts/autofix/live.test.mjs
+      - name: Identify the reviewed main-branch repair
+        if: github.ref == 'refs/heads/main'
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/autofix/live.mjs --identify
   verify:
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      github.event.pull_request.merged == true &&
-      github.event.sender.type == 'User' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      startsWith(github.event.pull_request.head.ref, 'codex/autofix-')
+    needs: qualify
+    if: github.ref == 'refs/heads/main' && needs.qualify.outputs.incident != ''
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 23
     environment: autofix
@@ -30,7 +46,7 @@ jobs:
         run: node scripts/autofix/live.mjs
         env:
           AUTOFIX_LIVE_REPORT: ${{ runner.temp }}/watheq-live-verification.txt
-          GH_TOKEN: ${{ github.token }}
+          AUTOFIX_INCIDENT: ${{ needs.qualify.outputs.incident }}
           AUTOFIX_PRODUCTION_ORIGIN: ${{ vars.AUTOFIX_PRODUCTION_ORIGIN }}
           AUTOFIX_PROBE_TOKEN: ${{ secrets.AUTOFIX_PROBE_TOKEN }}
           AUTOFIX_SYNTHETIC_SUPABASE_ORIGIN: ${{ vars.AUTOFIX_SYNTHETIC_SUPABASE_ORIGIN }}
@@ -53,7 +69,7 @@ jobs:
               send_report("Watheq repair PR #" + os.environ["PR_NUMBER"] + " was merged. Production verification pending. Check the deployment verification run.")
           PY
         env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ fromJSON(needs.qualify.outputs.incident).pr }}
           AUTOFIX_LIVE_REPORT: ${{ runner.temp }}/watheq-live-verification.txt
           TELEGRAM_BOT_TOKEN: ${{ secrets.AUTOFIX_TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.AUTOFIX_TELEGRAM_CHAT }}

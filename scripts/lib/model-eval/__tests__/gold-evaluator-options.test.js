@@ -14,8 +14,8 @@ import {
 
 const incumbentByFeature = {
   parse: 'google/gemini-2.5-flash-lite',
-  match: 'google/gemini-2.5-flash',
-  optimize: 'google/gemini-2.5-flash',
+  match: 'google/gemini-3.5-flash-lite',
+  optimize: 'google/gemini-3.5-flash-lite',
 };
 
 describe.each(Object.entries(incumbentByFeature))('%s gold evaluator options', (feature, defaultModelId) => {
@@ -205,7 +205,7 @@ describe('gold evaluator guardrails', () => {
   it('rejects candidates outside the benchmark allowlist before execution', () => {
     expect(() => parseGoldEvaluatorOptions({
       feature: 'match',
-      defaultModelId: 'google/gemini-2.5-flash',
+      defaultModelId: 'google/gemini-3.5-flash-lite',
       argv: ['--models', 'untrusted/not-approved'],
     })).toThrow(/unsupported benchmark model/i);
   });
@@ -345,7 +345,7 @@ describe('gold evaluator guardrails', () => {
 describe('optimize additive evaluator options', () => {
   it('preserves a legacy candidate when runs activate the shared matrix', () => {
     const options = parseOptimizeGoldEvaluatorOptions({
-      defaultModelId: 'google/gemini-2.5-flash',
+      defaultModelId: 'google/gemini-3.5-flash-lite',
       argv: [
         '--candidate',
         'google/gemini-3.1-flash-lite',
@@ -360,7 +360,7 @@ describe('optimize additive evaluator options', () => {
       mode: 'evaluation',
       matrixRequested: true,
       models: [
-        'google/gemini-2.5-flash',
+        'google/gemini-3.5-flash-lite',
         'google/gemini-3.1-flash-lite',
       ],
       runs: 3,
@@ -370,10 +370,10 @@ describe('optimize additive evaluator options', () => {
 
   it('combines legacy baseline and candidate with additive --models', () => {
     const options = parseOptimizeGoldEvaluatorOptions({
-      defaultModelId: 'google/gemini-2.5-flash',
+      defaultModelId: 'google/gemini-3.5-flash-lite',
       argv: [
         '--baseline',
-        'google/gemini-2.5-flash',
+        'google/gemini-3.5-flash-lite',
         '--candidate',
         'google/gemini-3.1-flash-lite',
         '--models',
@@ -386,7 +386,7 @@ describe('optimize additive evaluator options', () => {
     expect(options).toMatchObject({
       matrixRequested: true,
       models: [
-        'google/gemini-2.5-flash',
+        'google/gemini-3.5-flash-lite',
         'google/gemini-3.1-flash-lite',
         'mistralai/mistral-small-3.2-24b-instruct',
       ],

@@ -192,12 +192,6 @@ export function mergeOptimizedResume(
       sectionId: opt.sectionId,
       originalPreview: originalValue.substring(0, 60),
     });
-    if (import.meta.env.DEV) {
-      console.warn(`[MergeResume] ⚠️ Match failed for ${opt.sectionType}`, {
-        originalPreview: originalValue.substring(0, 60),
-        sectionId: opt.sectionId,
-      });
-    }
   };
 
   for (const opt of optimizations) {
@@ -220,7 +214,7 @@ export function mergeOptimizedResume(
   }
 
   if (diagnostics.failedCount > 0 && import.meta.env.DEV) {
-    console.warn('[MergeResume] Merge diagnostics:', diagnostics);
+    console.warn('[MergeResume] Unmatched edits:', diagnostics.failedCount);
   }
 
   // Saudi nationality: prepend "Saudi" to summary for Saudization ATS

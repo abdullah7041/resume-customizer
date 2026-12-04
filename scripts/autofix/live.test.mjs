@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { incidentFromMerge, inspectPdf, verifyProduction } from './live.mjs';
+import { incidentFromMerge, incidentFromPush, inspectPdf, verifyProduction } from './live.mjs';
 
 const merge = 'b'.repeat(40);
 const release = 'a'.repeat(40);
@@ -20,6 +20,16 @@ const event = {
   },
 };
 const incident = { issue: '12', release, signal: 'generate-pdf', merge, pr: 13 };
+
+test('only an exact same-repository human-merged repair on main reaches live verification', async () => {
+  const push = { ref: 'refs/heads/main', after: merge, sender: human };
+  const merged = { ...event.pull_request, merged_at: '2026-12-03T00:00:00Z', merged_by: human };
+  const fetcher = async url => Response.json(url.endsWith('/pulls') ? [merged] : merged);
+  assert.deepEqual(await incidentFromPush(push, repo.full_name, 'fixture', fetcher), incident);
+  assert.equal(await incidentFromPush({ ...push, ref: 'refs/heads/untrusted' }, repo.full_name, '', assert.fail), null);
+  assert.equal(await incidentFromPush({ ...push, after: release }, repo.full_name, '', fetcher), null);
+  assert.equal(await incidentFromPush(push, repo.full_name, '', async () => Response.json([])), null);
+});
 
 test('browser handoff verifies synthetic UI data without a server login or probe secret', async () => {
   const supabase = 'https://fixture.supabase.example';

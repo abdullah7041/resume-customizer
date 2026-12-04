@@ -58,7 +58,7 @@ const mockCreditManager = {
 vi.mock('../../lib/gemini-client', () => mockGeminiClient);
 vi.mock('../../lib/openrouter-client', () => ({
     callOpenRouter: vi.fn().mockResolvedValue('{}'),
-    MODELS: { lite: 'google/gemini-2.5-flash-lite', flash: 'google/gemini-2.5-flash' },
+    MODELS: { lite: 'google/gemini-2.5-flash-lite', flash: 'google/gemini-3.5-flash-lite' },
     DEFAULT_MAX_TOKENS: { lite: 4096, flash: 6144 }
 }));
 vi.mock('../../lib/rate-limiter', () => mockRateLimiter);

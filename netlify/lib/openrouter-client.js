@@ -97,6 +97,14 @@ async function recordUsageEvent({
 /**
  * Convert Google AI SDK JSON Schema format to OpenRouter format
  */
+function closeSchemaObjects(node) {
+  if (node.type === 'object') {
+    node.additionalProperties = false;
+    Object.values(node.properties ?? {}).forEach(closeSchemaObjects);
+  }
+  if (node.items) closeSchemaObjects(node.items);
+}
+
 function convertGoogleSchemaToOpenRouter(googleSchema) {
   const schema = structuredClone(googleSchema);
   return {
@@ -196,7 +204,10 @@ async function callOpenRouterDirect(modelType, model, messages, jsonSchema, opti
     requestBody.response_format = { type: 'json_object' };
   } else if (jsonSchema) {
     const convertedSchema = convertGoogleSchemaToOpenRouter(jsonSchema);
-    if (options.requireSchemaSupport === true) requestBody.provider = { require_parameters: true };
+    if (options.requireSchemaSupport === true) {
+      closeSchemaObjects(convertedSchema);
+      requestBody.provider = { require_parameters: true };
+    }
     requestBody.response_format = {
       type: 'json_schema',
       json_schema: {

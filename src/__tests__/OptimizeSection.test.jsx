@@ -1899,6 +1899,17 @@ describe('Optimize UX round: Continue, Apply All, disclaimer', () => {
         expect(onContinueToExport).toHaveBeenCalledTimes(1);
     });
 
+    it('opens Templates with the individually applied edits selected', () => {
+        mockStoreState.optimizations = [{ ...sampleOptimization, applied: true }];
+        mockStoreState.setShowOptimized = vi.fn();
+        const onContinueToExport = vi.fn();
+        renderWithProviders(<OptimizeSection canExport onContinueToExport={onContinueToExport} />);
+
+        fireEvent.click(screen.getByRole('button', { name: /Continue to Templates/ }));
+        expect(mockStoreState.setShowOptimized).toHaveBeenCalledWith(true);
+        expect(onContinueToExport).toHaveBeenCalledOnce();
+    });
+
     it('Continue button is disabled with an explanatory title when export is impossible', () => {
         renderWithProviders(<OptimizeSection canExport={false} onContinueToExport={vi.fn()} />);
 

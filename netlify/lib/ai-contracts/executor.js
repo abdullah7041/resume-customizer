@@ -26,7 +26,7 @@ function buildCallOptions(contract, options) {
     schemaName: contract.schemaName,
     featureName: options.featureName || contract.featureName,
     responseFormat: contract.responseFormat,
-    modelId: options.modelId,
+    modelId: options.modelId || contract.modelId,
     disableFallback: contract.disableFallback === true || options.disableFallback === true,
     includeResponseMetadata: options.includeResponseMetadata === true,
     userRef: options.userRef,
@@ -47,18 +47,24 @@ export async function executeAiContract(contractId, input, options = {}) {
   const optimize = contractId === 'optimize' || contractId === 'optimize_stream';
   const start = Date.now();
   const requestOptions = optimize ? { ...callOptions, requireSchemaSupport: true } : callOptions;
-  const execute = async (requestMessages, timeoutMs) => {
-    const response = await callOpenRouter(
-      contract.modelType,
-      requestMessages,
-      contract.jsonSchema,
-      { ...requestOptions, timeoutMs },
-    );
+  const operationId = typeof options.operationId === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(options.operationId)
+    ? options.operationId : undefined;
+  const execute = async (requestMessages, timeoutMs, attempt) => {
+    let response;
+    try {
+      response = await callOpenRouter(contract.modelType, requestMessages, contract.jsonSchema, { ...requestOptions, timeoutMs });
+    } catch (error) {
+      if (!optimize || error?.name === 'TimeoutError' || error?.status === 504) throw error;
+      const code = error?.code === 'AI_RESPONSE_TRUNCATED' ? error.code : 'AI_PROVIDER_ERROR';
+      console.warn('[Optimize] Provider failed', { operationId, attempt, code, status: Number.isInteger(error?.status) ? error.status : undefined });
+      throw new AiContractError('Optimize provider did not return a usable response.', { contractId, code, status: 502 });
+    }
     const text = typeof response === 'string' ? response : response?.text;
     const parsed = parseAiJson(text, contractId);
     const validation = contract.outputSchema.safeParse(parsed);
     if (!validation.success) {
       console.warn(`[AI Contract:${contractId}] Output validation failed:`, {
+        ...(optimize && { operationId, attempt }),
         issues: validation.error.issues.map(issue => ({
           field: Object.hasOwn(contract.jsonSchema.properties ?? {}, issue.path[0]) ? issue.path[0] : 'root',
           code: issue.code,
@@ -73,6 +79,7 @@ export async function executeAiContract(contractId, input, options = {}) {
         validationCodes: [...new Set(validation.error.issues.map(issue => issue.code))],
       });
     }
+    if (optimize) console.info('[Optimize] Provider output validated', { operationId, attempt });
     const data = contract.transform
       ? contract.transform(validation.data, input, options)
       : validation.data;
@@ -85,15 +92,16 @@ export async function executeAiContract(contractId, input, options = {}) {
   };
   try {
     try {
-      return await execute(messages, callOptions.timeoutMs);
+      return await execute(messages, callOptions.timeoutMs, 1);
     } catch (error) {
       const remaining = callOptions.timeoutMs - (Date.now() - start);
       const invalidOutput = error.validationCodes || ['AI_CONTRACT_JSON_PARSE_FAILED', 'AI_CONTRACT_NON_TEXT_RESPONSE'].includes(error.code);
       if (!optimize || options.retryValidation === false || !invalidOutput || remaining < 10000) throw error;
+      console.info('[Optimize] Correcting provider output', { operationId, attempt: 1, code: error.code });
       return await execute([...messages, {
         role: 'user',
         content: 'Return a complete JSON object conforming to the response schema. Check required fields and value types. Keep every edit grounded in the supplied evidence. Omit unsupported edits.',
-      }], remaining);
+      }], remaining, 2);
     }
   } catch (error) {
     if (error instanceof AiContractError) throw error;

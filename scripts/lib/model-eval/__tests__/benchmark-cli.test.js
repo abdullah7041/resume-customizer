@@ -52,16 +52,16 @@ describe('benchmark module and CLI validation', () => {
 
   it('preserves legacy baseline/candidate CLI while defaulting the legacy feature to optimize', () => {
     const parsed = benchmark.parseBenchmarkCli([
-      '--baseline', 'google/gemini-2.5-flash',
+      '--baseline', 'google/gemini-3.5-flash-lite',
       '--candidate', 'google/gemini-3.1-flash-lite',
     ]);
 
     expect(parsed).toMatchObject({
       feature: 'optimize',
-      baseline: 'google/gemini-2.5-flash',
+      baseline: 'google/gemini-3.5-flash-lite',
       candidate: 'google/gemini-3.1-flash-lite',
       models: [
-        'google/gemini-2.5-flash',
+        'google/gemini-3.5-flash-lite',
         'google/gemini-3.1-flash-lite',
       ],
       runs: 1,
@@ -73,14 +73,14 @@ describe('benchmark module and CLI validation', () => {
   it('accepts additive models and repeated runs for an authoritative contract feature', () => {
     const parsed = benchmark.parseBenchmarkCli([
       '--feature', 'truth-check',
-      '--models', 'google/gemini-2.5-flash,google/gemini-3.1-flash-lite',
+      '--models', 'google/gemini-3.5-flash-lite,google/gemini-3.1-flash-lite',
       '--runs', '3',
     ]);
 
     expect(parsed).toMatchObject({
       feature: 'truth-check',
       models: [
-        'google/gemini-2.5-flash',
+        'google/gemini-3.5-flash-lite',
         'google/gemini-3.1-flash-lite',
       ],
       runs: 3,
@@ -92,7 +92,7 @@ describe('benchmark module and CLI validation', () => {
   it('rejects a stage-3 label when the five-run confirmation requirement is not met', () => {
     expect(() => benchmark.parseBenchmarkCli([
       '--feature', 'truth-check',
-      '--models', 'google/gemini-2.5-flash,google/gemini-3.1-flash-lite',
+      '--models', 'google/gemini-3.5-flash-lite,google/gemini-3.1-flash-lite',
       '--stage', '3',
       '--runs', '1',
     ])).toThrow('Stage 3 requires exactly 5 runs per fixture');
@@ -101,14 +101,14 @@ describe('benchmark module and CLI validation', () => {
   it('rejects staged winner selection for smoke-only features', () => {
     expect(() => benchmark.parseBenchmarkCli([
       '--feature', 'clarification',
-      '--models', 'google/gemini-2.5-flash,google/gemini-3.1-flash-lite',
+      '--models', 'google/gemini-3.5-flash-lite,google/gemini-3.1-flash-lite',
       '--stage', '1',
     ])).toThrow('Smoke-only features cannot run model-selection stages');
   });
 
   it.each([
     [
-      ['--feature', 'not-a-feature', '--models', 'google/gemini-2.5-flash'],
+      ['--feature', 'not-a-feature', '--models', 'google/gemini-3.5-flash-lite'],
       'Invalid --feature value',
     ],
     [
@@ -257,7 +257,7 @@ describe('benchmark matrix execution and reporting', () => {
   it('runs every model, fixture, and repeat before returning a failed status', async () => {
     const options = benchmark.parseBenchmarkCli([
       '--feature', 'truth-check',
-      '--models', 'google/gemini-2.5-flash,google/gemini-3.1-flash-lite',
+      '--models', 'google/gemini-3.5-flash-lite,google/gemini-3.1-flash-lite',
       '--runs', '2',
     ]);
     const fixtures = [
@@ -313,7 +313,7 @@ describe('benchmark matrix execution and reporting', () => {
   it('uses the bilingual stage-1 fixture gate and reports only fully advancing models', async () => {
     const options = benchmark.parseBenchmarkCli([
       '--feature', 'truth-check',
-      '--models', 'google/gemini-2.5-flash,google/gemini-3.1-flash-lite',
+      '--models', 'google/gemini-3.5-flash-lite,google/gemini-3.1-flash-lite',
       '--stage', '1',
       '--runs', '1',
     ]);
@@ -349,7 +349,7 @@ describe('benchmark matrix execution and reporting', () => {
       stage: 1,
       requiredRuns: 1,
       advanced: [
-        'google/gemini-2.5-flash',
+        'google/gemini-3.5-flash-lite',
         'google/gemini-3.1-flash-lite',
       ],
       excluded: [],
@@ -362,7 +362,7 @@ describe('benchmark matrix execution and reporting', () => {
   });
 
   it('applies stage-3 quality, reliability, noise, and latency tie policy in the selection report', async () => {
-    const incumbent = 'google/gemini-2.5-flash';
+    const incumbent = 'google/gemini-3.5-flash-lite';
     const candidate = 'google/gemini-3.1-flash-lite';
     const options = benchmark.parseBenchmarkCli([
       '--feature', 'truth-check',
@@ -415,7 +415,7 @@ describe('benchmark matrix execution and reporting', () => {
     try {
       const options = benchmark.parseBenchmarkCli([
         '--feature', 'match',
-        '--models', 'google/gemini-2.5-flash',
+        '--models', 'google/gemini-3.5-flash-lite',
         '--report-dir', reportRoot,
       ]);
       const smokeAttempt = vi.fn(async ({ feature, fixture, modelId, run }) => ({

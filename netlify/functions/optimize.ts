@@ -220,6 +220,7 @@ export const runOptimization = async (event: HandlerEvent, deploy?: { context: s
         userRef: user?.id || null,
         jdFingerprint: createHash('sha256').update(jobText).digest('hex').slice(0, 16),
         evidenceSources,
+        operationId: event.headers['x-watheq-operation-id'],
         retryValidation: Boolean(event.headers['x-watheq-operation-id']),
       },
     );

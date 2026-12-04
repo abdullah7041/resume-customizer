@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -204,18 +204,33 @@ export async function verifyProduction(incident, env, {
   return 'Verified synthetic endpoint check. ' + result.observation + ' The merged release marker matched before and after.';
 }
 
+export async function incidentFromPush(event, repository, token, fetcher = fetch) {
+  if (event.ref !== 'refs/heads/main' || !shaPattern.test(event.after) ||
+      event.sender?.type !== 'User' || !/^[\w.-]+\/[\w.-]+$/.test(repository)) return null;
+  const repoUrl = 'https://api.github.com/repos/' + repository;
+  const headers = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' };
+  const associated = await request(fetcher, repoUrl + '/commits/' + event.after + '/pulls', { headers }, 8_000);
+  if (!associated.ok) throw new Error('Could not read pull requests for the pushed commit.');
+  const candidate = (await associated.json()).find(pr => pr.merge_commit_sha === event.after &&
+    pr.merged_at && branchPattern.test(pr.head?.ref) && pr.head?.repo?.full_name === repository);
+  if (!Number.isSafeInteger(candidate?.number)) return null;
+  const response = await request(fetcher, repoUrl + '/pulls/' + candidate.number, { headers }, 8_000);
+  if (!response.ok) throw new Error('Could not confirm the merge actor from GitHub.');
+  const pr = await response.json();
+  if (pr.merge_commit_sha !== event.after) return null;
+  return incidentFromMerge({ action: 'closed', sender: event.sender, pull_request: pr }, repository, pr.merged_by);
+}
+
 async function main() {
   const env = process.env;
-  const event = JSON.parse(await readFile(env.GITHUB_EVENT_PATH, 'utf8'));
-  const number = event.pull_request?.number;
-  if (!Number.isSafeInteger(number) || !/^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY ?? '')) return;
-  const response = await request(fetch, 'https://api.github.com/repos/' + env.GITHUB_REPOSITORY + '/pulls/' + number, {
-    headers: { Authorization: 'Bearer ' + env.GH_TOKEN, Accept: 'application/vnd.github+json' },
-  }, 8_000);
-  if (!response.ok) throw new Error('Could not confirm the merge actor from GitHub.');
-  const confirmed = await response.json();
-  const incident = incidentFromMerge(event, env.GITHUB_REPOSITORY, confirmed.merged_by);
-  if (!incident || confirmed.merge_commit_sha !== incident.merge) return;
+  if (process.argv.includes('--identify')) {
+    const event = JSON.parse(await readFile(env.GITHUB_EVENT_PATH, 'utf8'));
+    const incident = await incidentFromPush(event, env.GITHUB_REPOSITORY, env.GH_TOKEN);
+    if (incident) await appendFile(env.GITHUB_OUTPUT, 'incident=' + JSON.stringify(incident) + '\n');
+    return;
+  }
+  const incident = JSON.parse(env.AUTOFIX_INCIDENT);
+  if (env.GITHUB_REF !== 'refs/heads/main' || incident.merge !== env.GITHUB_SHA) throw new Error('Release mismatch.');
   const result = await verifyProduction(incident, env);
   const message = 'Watheq production verification for incident #' + incident.issue + ', PR #' + incident.pr +
     '\nSignal ' + incident.signal + '\nMerged commit ' + incident.merge + '\n' + result;

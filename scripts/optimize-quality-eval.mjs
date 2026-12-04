@@ -16,7 +16,7 @@
  * Usage:
  *   npx tsx scripts/optimize-quality-eval.mjs              # prod vs prod_aa (A/A noise-floor check)
  *   npx tsx scripts/optimize-quality-eval.mjs --candidate "deepseek/deepseek-v4-flash,deepseek/deepseek-v4-pro"
- *   npx tsx scripts/optimize-quality-eval.mjs --judges "google/gemini-2.5-flash,google/gemini-2.5-pro"
+ *   npx tsx scripts/optimize-quality-eval.mjs --judges "google/gemini-3.5-flash-lite,deepseek/deepseek-v4-flash"
  *   npx tsx scripts/optimize-quality-eval.mjs --fixture en-resume-jd.json
  *   npx tsx scripts/optimize-quality-eval.mjs --dry-run    # build prompts, NO API calls
  *
@@ -75,7 +75,7 @@ const rawArgv = process.argv.slice(2);
 const cli = parseArgs(rawArgv);
 const DRY_RUN = cli._flags.has('dryRun');
 const FIXTURES_DIR = cli.fixtures ? cli.fixtures : join(__dirname, 'benchmark-fixtures');
-const BASELINE_MODEL = cli.baseline || 'google/gemini-2.5-flash';
+const BASELINE_MODEL = cli.baseline || MODELS.flash;
 // Comma-separated to test several candidate models against prod/prod_aa in ONE run.
 const CANDIDATE_MODELS = cli.candidate
   ? cli.candidate.split(',').map(s => s.trim()).filter(Boolean)
@@ -94,7 +94,7 @@ const JUDGE_MODEL = cli.judge || process.env.WATHEQ_EVAL_JUDGE_MODEL || null;
 // deltas below that swing are unreadable. The second judge is deepseek-v4-flash, not
 // gemini-2.5-pro: ~1/10th the cost AND cross-family, which breaks the gemini-judging-gemini
 // self-preference bias.
-const DEFAULT_JUDGE_PANEL = ['google/gemini-2.5-flash', 'deepseek/deepseek-v4-flash'];
+const DEFAULT_JUDGE_PANEL = [MODELS.flash, 'deepseek/deepseek-v4-flash'];
 const JUDGE_MODELS = cli.judges
   ? cli.judges.split(',').map(s => s.trim()).filter(Boolean)
   : (JUDGE_MODEL ? [JUDGE_MODEL] : DEFAULT_JUDGE_PANEL);

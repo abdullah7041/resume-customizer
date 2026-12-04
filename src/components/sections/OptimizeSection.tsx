@@ -1169,6 +1169,9 @@ export function OptimizeSection({
   }, []);
 
   const handleContinue = () => {
+    if (!showingEdits && presentation.counts.actionableApplied > 0) {
+      useResumeStore.getState().setShowOptimized(true);
+    }
     if (onContinueToExport) {
       onContinueToExport();
       return;

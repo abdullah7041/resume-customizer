@@ -1,4 +1,3 @@
-import { summarizeErrorForLog } from '../sentry.js';
 import { AiContractError } from './errors.js';
 
 export function parseAiJson(text, contractId = 'unknown') {
@@ -17,8 +16,8 @@ export function parseAiJson(text, contractId = 'unknown') {
 
   try {
     return JSON.parse(cleaned);
-  } catch (parseError) {
-    console.warn(`[AI Contract:${contractId}] JSON parse failed, attempting repair:`, summarizeErrorForLog(parseError));
+  } catch {
+    console.warn(`[AI Contract:${contractId}] JSON parse failed, attempting repair`, { length: text.length });
   }
 
   // eslint-disable-next-line no-control-regex
@@ -82,7 +81,6 @@ export function parseAiJson(text, contractId = 'unknown') {
       length: text.length,
       startsWithBrace: text.trim().startsWith('{'),
       endsWithBrace: text.trim().endsWith('}'),
-      error: summarizeErrorForLog(repairError),
     });
     throw new AiContractError('Failed to parse AI response JSON.', {
       contractId,
