@@ -23,3 +23,12 @@ A loopback HTTP client signed the synthetic Optimize alert and sent identical by
 The approved private target was `abdullah7041/watheq-autofix-qualification`. GitHub returned HTTP 403 for both rulesets and branch protection on an existing private repository under that owner, explicitly requiring an upgrade or public visibility. The current GitHub session could not read metered usage. Qualification stopped before private repository creation, paid changes or dispatch. The host also lacked a usable Docker runner for the independent verification job.
 
 A hosted run URL, publisher-created draft PR URL, replay PR count and failed-candidate PR counts remain outstanding. Production configuration, merge and deployment were outside this run.
+
+## Standalone sandbox, local rehearsal
+
+The local sandbox seed `a278a6b` has no Git remote. Its manual driver checks the claim, repair, verify, publish and report jobs for six signed submissions. The two budget failures precede the successful incident so the unchanged three-failure circuit stays armed throughout. The success and its identical replay are followed by an unreproduced case and an ineffective patch. Only the hosted run can establish the resulting GitHub PR counts.
+
+- The production budget evaluator returned `ready`, `budget_exhausted` and `budget_unconfirmed` from the synthetic key responses.
+- The unreproduced case left the checkout clean. The ineffective patch failed both regression tests. The valid candidate passed both, and the trusted collector emitted one test patch and one source patch.
+- The repaired sandbox passed lint, both TypeScript projects, the two targeted regression tests and 110 companion Optimize tests locally.
+- The actual publication script pushed its repair branch to a local bare remote. The GitHub CLI double observed one draft creation request, and the generated body contained the run link, fixture SHA and red/green evidence. The fixture main SHA stayed unchanged. The Docker verifier, real GitHub draft flag and hosted replay and failure decisions still require the private hosted run.
