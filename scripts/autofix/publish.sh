@@ -6,6 +6,7 @@ if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
   echo 'status=stale' >> "$GITHUB_OUTPUT"
   exit 0
 fi
+: "${VERIFY_EVIDENCE:?Missing independent verification evidence}"
 git switch -c "$branch" "$BASE_SHA"
 git apply --index "$bundle/test.diff" "$bundle/fix.diff"
 git config user.name "Watheq Autofix"
@@ -21,12 +22,16 @@ else
   git push origin "HEAD:refs/heads/$branch"
 fi
 cat > "$RUNNER_TEMP/pr-body" <<EOF
-Production Sentry issue $ISSUE reported $SIGNAL ($KIND) on release $RELEASE.
+${INCIDENT_SOURCE:-Production} Sentry issue $ISSUE reported $SIGNAL ($KIND) on release $RELEASE.
 
-Synthetic regression: $(cat "$bundle/test-path"). An assertion failed on the original code and passed with this patch. The proposed base also passed lint, types, and repository tests.
+$VERIFY_EVIDENCE
 
-[Review the verification run](https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Merge to approve production release.
+[Review the verification run](https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Draft for human review.
 EOF
-url=$(gh pr create --base main --head "$branch" --title "Repair $SIGNAL (Sentry $ISSUE)" --body-file "$RUNNER_TEMP/pr-body")
+url=$(gh pr create --draft --base main --head "$branch" --title "Repair $SIGNAL (Sentry $ISSUE)" --body-file "$RUNNER_TEMP/pr-body")
+if [[ "$(gh pr view "$url" --json isDraft --jq .isDraft)" != true ]]; then
+  echo 'GitHub did not confirm a draft pull request' >&2
+  exit 1
+fi
 echo "url=$url" >> "$GITHUB_OUTPUT"
 echo 'status=ready' >> "$GITHUB_OUTPUT"

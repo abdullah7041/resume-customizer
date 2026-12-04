@@ -49,3 +49,8 @@ if [[ "$RELEASE" != "$BASE_SHA" ]]; then verify_revision "$BASE_SHA"; fi
 check green npm run lint
 check green npm run type:check
 check green npm run test
+
+# Emit only trusted stage results after every gate passes. Keep candidate text out of the PR body.
+evidence="RED assertion failure then GREEN pass for \`$test_file\` on release \`$RELEASE\`"
+if [[ "$RELEASE" != "$BASE_SHA" ]]; then evidence+=" and base \`$BASE_SHA\`"; fi
+echo "evidence=$evidence. Lint, types and repository tests passed on the proposed base." >> "$GITHUB_OUTPUT"

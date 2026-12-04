@@ -48,11 +48,14 @@ set -eu
 case "$1 $2" in
   "api repos/$GITHUB_REPOSITORY/git/ref/heads/main") echo "$BASE_SHA";;
   "auth setup-git") ;;
-  "pr create") echo "https://github.com/$GITHUB_REPOSITORY/pull/1";;
+  "pr create") [[ "$3" == "--draft" ]] || exit 1; echo "https://github.com/$GITHUB_REPOSITORY/pull/1";;
+  "pr view") echo true;;
   *) exit 1;;
 esac
 GH
 chmod +x "$RUNNER_TEMP/bin/gh"
+export VERIFY_EVIDENCE=$(sed -n 's/^evidence=//p' "$GITHUB_OUTPUT")
+export INCIDENT_SOURCE=Synthetic
 PATH="$RUNNER_TEMP/bin:$PATH" bash "$tools_dir/publish.sh"
 test "$(git --git-dir="$RUNNER_TEMP/origin.git" rev-parse main)" = "$RELEASE"
 git --git-dir="$RUNNER_TEMP/origin.git" show-ref --verify "refs/heads/codex/autofix-$ISSUE-$RELEASE-$SIGNAL"
