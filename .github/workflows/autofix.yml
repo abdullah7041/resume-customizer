@@ -73,7 +73,7 @@ jobs:
         env:
           ORIGIN: ${{ vars.AUTOFIX_PRODUCTION_ORIGIN }}
           PROBE: ${{ secrets.AUTOFIX_PROBE_TOKEN }}
-        run: bash scripts/autofix/check-enabled.sh
+        run: node scripts/autofix/check-enabled.mjs
       - id: budget
         run: python3 scripts/autofix/incident.py budget
         env:
@@ -111,13 +111,16 @@ jobs:
     if: needs.repair.outputs.status == 'candidate'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      evidence: ${{ steps.verify.outputs.evidence }}
     permissions: {contents: read}
     steps:
       - uses: actions/checkout@v4
         with: {ref: '${{ needs.claim.outputs.base }}', fetch-depth: 0, persist-credentials: false}
       - uses: actions/download-artifact@v4
         with: {name: '${{ needs.repair.outputs.artifact }}', path: '${{ runner.temp }}/repair'}
-      - run: bash scripts/autofix/verify.sh
+      - id: verify
+        run: bash scripts/autofix/verify.sh
         env:
           BASE_SHA: ${{ needs.claim.outputs.base }}
   publish:
@@ -138,11 +141,12 @@ jobs:
         env:
           ORIGIN: ${{ vars.AUTOFIX_PRODUCTION_ORIGIN }}
           PROBE: ${{ secrets.AUTOFIX_PROBE_TOKEN }}
-        run: bash scripts/autofix/check-enabled.sh
+        run: node scripts/autofix/check-enabled.mjs
       - id: publish
         run: bash scripts/autofix/publish.sh
         env:
           GH_TOKEN: ${{ secrets.AUTOFIX_PR_TOKEN }}
+          VERIFY_EVIDENCE: ${{ needs.verify.outputs.evidence }}
           BASE_SHA: ${{ needs.claim.outputs.base }}
   report:
     needs: [claim, repair, verify, publish]

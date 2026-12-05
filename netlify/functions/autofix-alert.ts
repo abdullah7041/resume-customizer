@@ -65,19 +65,30 @@ export const handler: Handler = async event => {
   const { AUTOFIX_SENTRY_SECRET: secret, AUTOFIX_SENTRY_PROJECT: project,
     AUTOFIX_DISPATCH_TOKEN: token, AUTOFIX_REPOSITORY: repo } = process.env;
   const enabled = process.env.AUTOFIX_ENABLED === 'true';
-  const configured = Boolean(secret && project && token && repo && /^[\w.-]+\/[\w.-]+$/.test(repo));
+  const configured = Boolean(secret && project && /^\d{1,20}$/.test(project) && token && repo && /^[\w.-]+\/[\w.-]+$/.test(repo));
   if (event.httpMethod === 'GET') {
     if (autofixProbeStatus(event.headers['x-watheq-autofix-probe']) !== 'authorized') return reply(404);
-    if (!enabled) return reply(423);
-    if (!configured) return reply(503);
+    const health = (statusCode: number, reason: string) => ({
+      statusCode, headers: { 'x-watheq-intake': reason, 'cache-control': 'no-store' }, body: '',
+    });
+    if (process.env.AUTOFIX_ENABLED === 'false') return health(423, 'disabled');
+    if (!enabled || !configured) return health(503, 'intake_configuration');
     try {
       const response = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/autofix.yml`, {
         headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
         signal: AbortSignal.timeout(5000),
       });
-      return reply(response.ok ? 200 : 503);
+      if (response.status === 200) {
+        const workflow = z.object({ state: z.string() }).safeParse(await response.json());
+        if (workflow.success && workflow.data.state === 'active') return health(200, 'workflow_readable');
+        if (workflow.success && workflow.data.state.startsWith('disabled_')) return health(423, 'workflow_disabled');
+        return health(503, 'workflow_access');
+      }
+      if (response.status === 429 || response.status >= 500 || response.headers.has('retry-after') ||
+          response.headers.get('x-ratelimit-remaining') === '0') return health(503, 'github_unavailable');
+      return health(503, 'workflow_access');
     } catch {
-      return reply(503);
+      return health(503, 'github_unavailable');
     }
   }
   if (event.httpMethod !== 'POST') return reply(405);

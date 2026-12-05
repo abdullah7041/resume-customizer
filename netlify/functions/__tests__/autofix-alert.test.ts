@@ -50,3 +50,43 @@ it('does not dispatch when the kill switch is off', async () => {
   expect(await send()).toMatchObject({statusCode:204});
   expect(fetch).not.toHaveBeenCalled();
 });
+
+it('reports authenticated workflow read health without dispatching', async () => {
+  const probe = 'x'.repeat(40);
+  const config = { AUTOFIX_ENABLED: 'true', AUTOFIX_PROBE_TOKEN: probe, AUTOFIX_SENTRY_PROJECT: '18',
+    AUTOFIX_SENTRY_SECRET: 'fixture', AUTOFIX_DISPATCH_TOKEN: 'fixture', AUTOFIX_REPOSITORY: 'fixture/test' };
+  for (const [key, value] of Object.entries(config)) vi.stubEnv(key, value);
+  const request = vi.fn();
+  vi.stubGlobal('fetch', request);
+  const get = (token = probe) => handler({httpMethod:'GET', headers:{'x-watheq-autofix-probe':token}} as never, {} as never, () => {});
+  expect(await get('invalid')).toEqual({statusCode:404, body:''});
+  for (const [flag, code, reason] of [['false',423,'disabled'], ['',503,'intake_configuration']] as const) {
+    vi.stubEnv('AUTOFIX_ENABLED', flag);
+    expect(await get()).toMatchObject({statusCode:code, headers:{'x-watheq-intake':reason}});
+  }
+  expect(request).not.toHaveBeenCalled();
+  vi.stubEnv('AUTOFIX_ENABLED','true');
+  for (const project of ['not-a-project', '123456789012345678901']) {
+    vi.stubEnv('AUTOFIX_SENTRY_PROJECT', project);
+    expect(await get()).toMatchObject({statusCode:503, headers:{'x-watheq-intake':'intake_configuration'}});
+  }
+  expect(request).not.toHaveBeenCalled();
+  vi.stubEnv('AUTOFIX_SENTRY_PROJECT', '18');
+  for (const [status, reason] of [[200,'workflow_readable'],[403,'workflow_access'],[404,'workflow_access'],
+    [429,'github_unavailable'],[502,'github_unavailable']] as const) {
+    request.mockResolvedValueOnce(status === 200 ? Response.json({state:'active'}) : new Response(null,{status}));
+    expect(await get()).toMatchObject({statusCode:status === 200 ? 200 : 503, headers:{'x-watheq-intake':reason}});
+  }
+  for (const state of ['disabled_manually', 'disabled_inactivity', 'disabled_fork']) {
+    request.mockResolvedValueOnce(Response.json({state}));
+    expect(await get()).toMatchObject({statusCode:423, headers:{'x-watheq-intake':'workflow_disabled'}});
+  }
+  request.mockResolvedValueOnce(Response.json({}));
+  expect(await get()).toMatchObject({statusCode:503, headers:{'x-watheq-intake':'workflow_access'}});
+  request.mockRejectedValueOnce(new Error('offline'));
+  expect(await get()).toMatchObject({statusCode:503, headers:{'x-watheq-intake':'github_unavailable'}});
+  for (const [url, options] of request.mock.calls) {
+    expect(url).toBe('https://api.github.com/repos/fixture/test/actions/workflows/autofix.yml');
+    expect(options.method ?? 'GET').toBe('GET');
+  }
+});
