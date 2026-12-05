@@ -72,3 +72,11 @@ The synthetic Arabic journey drives Upload, the application's Optimize handler a
 | Capture unavailable | Four attempted sends, all rejected by the stub | Same results and balance behavior. The app did not retry analytics. |
 
 In each run, the user invoked Optimize twice. The retry encountered one safe internal fallback and still produced a single success event. Assertions compared the exact outgoing JSON and checked for synthetic CV and job text, email, model output, account ID, filename, raw error, session and auth markers, and visitor IP. Lint, frontend and function type checks, translation validation, and 582 affected tests passed. Two affected tests were skipped.
+
+## Live PostHog smoke on December 5, 2026
+
+A 3.5-second simulated upstream response reproduced the old relay's 502. The regression test now checks slow delivery and the distinct 504 returned after the new deadline. Lint, frontend and Netlify type checks, and 11 focused tests passed.
+
+The local relay at `bc6a99a` sent one synthetic flow to the isolated US PostHog project. The first capture took 4.3 seconds with artificial latency. All four relay responses were 204, and PostHog Activity showed exactly four stored rows for the same random flow ID. The stored Optimize failure showed locale `ar`, code `optimize_failed`, the expected release, GeoIP disabled, and person processing off. PostHog added its timestamp. The visible property list contained no IP, location, URL, or referrer.
+
+This verified the local relay against live PostHog. The existing Watheq Netlify project's preview visibility was public, so no hosted Watheq preview was created.
