@@ -181,3 +181,46 @@ it('serializes delivery within a flow and drops queued events after consent is r
   await Promise.resolve();
   expect(fetcher).toHaveBeenCalledTimes(3);
 });
+
+it('allows a slow capture to finish and reports exhausted upstream deadlines separately', async () => {
+  vi.useFakeTimers();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(delay => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException('Synthetic deadline', 'TimeoutError')), delay);
+    return controller.signal;
+  });
+  let upstreamDelay = 3500;
+  const fetcher = vi.fn((_url: string, init: Parameters<typeof fetch>[1]) => new Promise<Response>((resolve, reject) => {
+    const response = setTimeout(() => resolve(new Response('1')), upstreamDelay);
+    init.signal.addEventListener('abort', () => {
+      clearTimeout(response);
+      reject(init.signal.reason);
+    }, { once: true });
+  }));
+  vi.stubGlobal('fetch', fetcher);
+  const request = () => {
+    const request = new Request('https://preview.example.test/.netlify/functions/product-analytics', {
+      method: 'POST',
+      body: JSON.stringify({ event: 'cv_import_finished', flow_id: crypto.randomUUID(),
+        outcome: 'success', locale: 'ar', duration_ms: 10 }),
+    });
+    Object.defineProperty(request, 'headers', { value: new Headers({
+      'content-type': 'application/json', 'sec-fetch-site': 'same-origin',
+    }) });
+    return request;
+  };
+  try {
+    const slow = capture(request());
+    await vi.advanceTimersByTimeAsync(3500);
+    expect((await slow).status).toBe(204);
+
+    upstreamDelay = 10000;
+    const expired = capture(request());
+    await vi.advanceTimersByTimeAsync(8000);
+    expect((await expired).status).toBe(504);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  } finally {
+    timeout.mockRestore();
+    vi.useRealTimers();
+  }
+});

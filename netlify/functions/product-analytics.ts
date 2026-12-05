@@ -39,12 +39,13 @@ export default async function captureProductAnalytics(request: Request): Promise
 
   const { event, flow_id, outcome, locale, duration_ms, error_code } = result.data;
   const release = /^[a-f0-9]{40}$/.test(deploy.commit ?? '') ? deploy.commit : 'unknown';
+  const deadline = AbortSignal.timeout(6000);
   try {
     const response = await fetch(captureHosts[region] + '/i/v0/e/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       redirect: 'error',
-      signal: AbortSignal.timeout(3000),
+      signal: deadline,
       body: JSON.stringify({
         api_key: key,
         event,
@@ -59,6 +60,6 @@ export default async function captureProductAnalytics(request: Request): Promise
     });
     return new Response(null, { status: response.ok ? 204 : 502 });
   } catch {
-    return new Response(null, { status: 502 });
+    return new Response(null, { status: deadline.aborted ? 504 : 502 });
   }
 }
