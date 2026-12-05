@@ -16,6 +16,12 @@ The [hosted qualification](https://github.com/abdullah7041/watheq-autofix-qualif
 
 GitHub reported one PR across all states, authored by `github-actions[bot]`, open as a draft and unmerged. Sandbox main required one code-owner approval with an empty bypass list. Production credentials, a live provider, live agent patch generation, merge and deployment were outside this synthetic qualification.
 
+## December 5 review verification
+
+At Watheq commit `1eb9dc6`, the heartbeat checks GitHub's workflow state and validates the numeric Sentry project ID. The verifier matches each failed assertion to the same passing case. The publisher recovers an existing draft after a lost response and preserves an acknowledged PR URL when draft confirmation is unavailable.
+
+A [read-only fixture run](https://github.com/abdullah7041/watheq-autofix-qualification/actions/runs/47507723985) verified the existing PR patch again in independent Docker containers and recovered its URL with read-only GitHub permissions. The sandbox still contained exactly one open draft. Production activation and autonomous model-generated repairs remain unverified.
+
 ## Synthetic Optimize trace
 
 The same Vitest file, `netlify/functions/__tests__/autofix-163.test.ts`, ran in separate worktrees. The test intercepted provider HTTP and supplied synthetic data. The second assertion exercised the Optimize worker with a stubbed authenticated account and debit function.
