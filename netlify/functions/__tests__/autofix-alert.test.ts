@@ -66,11 +66,23 @@ it('reports authenticated workflow read health without dispatching', async () =>
   }
   expect(request).not.toHaveBeenCalled();
   vi.stubEnv('AUTOFIX_ENABLED','true');
+  for (const project of ['not-a-project', '123456789012345678901']) {
+    vi.stubEnv('AUTOFIX_SENTRY_PROJECT', project);
+    expect(await get()).toMatchObject({statusCode:503, headers:{'x-watheq-intake':'intake_configuration'}});
+  }
+  expect(request).not.toHaveBeenCalled();
+  vi.stubEnv('AUTOFIX_SENTRY_PROJECT', '18');
   for (const [status, reason] of [[200,'workflow_readable'],[403,'workflow_access'],[404,'workflow_access'],
     [429,'github_unavailable'],[502,'github_unavailable']] as const) {
-    request.mockResolvedValueOnce(new Response(null,{status}));
+    request.mockResolvedValueOnce(status === 200 ? Response.json({state:'active'}) : new Response(null,{status}));
     expect(await get()).toMatchObject({statusCode:status === 200 ? 200 : 503, headers:{'x-watheq-intake':reason}});
   }
+  for (const state of ['disabled_manually', 'disabled_inactivity', 'disabled_fork']) {
+    request.mockResolvedValueOnce(Response.json({state}));
+    expect(await get()).toMatchObject({statusCode:423, headers:{'x-watheq-intake':'workflow_disabled'}});
+  }
+  request.mockResolvedValueOnce(Response.json({}));
+  expect(await get()).toMatchObject({statusCode:503, headers:{'x-watheq-intake':'workflow_access'}});
   request.mockRejectedValueOnce(new Error('offline'));
   expect(await get()).toMatchObject({statusCode:503, headers:{'x-watheq-intake':'github_unavailable'}});
   for (const [url, options] of request.mock.calls) {

@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import incident
+from verify_results import verify
 from patch import split_paths
 
 
@@ -71,6 +72,28 @@ class RepairTests(unittest.TestCase):
             incident.report()
             self.assertIn("monthly repair budget is exhausted", send.call_args.args[0])
 
+    def test_verifier_requires_the_same_failed_assertion_to_pass(self):
+        red = {"fullName": "Optimize returns before debit", "status": "failed",
+               "failureMessages": ["AssertionError: unexpected provider code"]}
+        green = dict(red, status="passed", failureMessages=[])
+        verify([red], [green])
+        for before, after in [([dict(red, failureMessages=["TypeError: undefined"])], [green]),
+                              ([red], [dict(green, status="pending")]),
+                              ([red], [dict(green, fullName="another case")]), ([red], []),
+                              ([red, red], [green]), ([red], [green, green])]:
+            with self.assertRaises(ValueError):
+                verify(before, after)
+
+    def test_known_pr_with_unconfirmed_draft_does_not_count_as_a_failed_publication(self):
+        pr = "https://github.com/owner/repo/pull/42"
+        with patch.dict(os.environ, PR_URL=pr, STATUS="draft_unconfirmed", GH_TOKEN="fixture"), \
+                patch.object(incident, "write_ref") as recorded, patch.object(incident, "send_report") as send:
+            incident.report()
+        recorded.assert_called_once_with("owner/repo", "autofix-result/1234-1-success")
+        self.assertIn("Confirm its draft state", send.call_args.args[0])
+        self.assertIn(pr, send.call_args.args[0])
+        self.assertNotIn("before merging", send.call_args.args[0])
+
     def test_patch_scope(self):
         test = "?? src/__tests__/autofix-42.test.ts"
         self.assertEqual(split_paths([test, " M src/sum.ts"], "42"), (test[3:], ["src/sum.ts"]))
@@ -82,7 +105,7 @@ class RepairTests(unittest.TestCase):
     def test_phone_report_only_links_to_verified_repository(self):
         with patch.dict(os.environ, PR_URL="https://github.com/owner/repo/pull/42"), patch.object(incident, "send_report") as send, patch.object(incident, "sentry_comment"), patch.dict(os.environ, SENTRY_COMMENT_TOKEN="fixture"):
             incident.report()
-            self.assertIn("Review and merge on your phone", send.call_args.args[0])
+            self.assertIn("Review the draft", send.call_args.args[0])
             self.assertIn("https://github.com/owner/repo/pull/42", send.call_args.args[0])
         with patch.dict(os.environ, PR_URL="https://example.com"), patch.object(incident, "send_report") as send, patch.object(incident, "sentry_comment"), patch.dict(os.environ, SENTRY_COMMENT_TOKEN="fixture"):
             incident.report()

@@ -48,23 +48,35 @@ set -eu
 case "$1 $2" in
   "api repos/$GITHUB_REPOSITORY/git/ref/heads/main") echo "$BASE_SHA";;
   "auth setup-git") ;;
-  "pr create") [[ "$3" == "--draft" ]] || exit 1; echo "https://github.com/$GITHUB_REPOSITORY/pull/1";;
-  "pr view") echo true;;
+  "pr create")
+    [[ "$3" == "--draft" ]]
+    echo create >> "$RUNNER_TEMP/create-calls"
+    echo "https://github.com/$GITHUB_REPOSITORY/pull/1" > "$RUNNER_TEMP/open-draft"
+    exit 1;; # GitHub created the draft but the response was lost.
+  "api --method") cat "$RUNNER_TEMP/open-draft";;
+  "pr view") [[ "${LOOKUP_DOWN:-false}" == false ]] || exit 1; echo true;;
   *) exit 1;;
 esac
 GH
 chmod +x "$RUNNER_TEMP/bin/gh"
 export VERIFY_EVIDENCE=$(sed -n 's/^evidence=//p' "$GITHUB_OUTPUT")
 export INCIDENT_SOURCE=Synthetic
-PATH="$RUNNER_TEMP/bin:$PATH" bash "$tools_dir/publish.sh"
+export PATH="$RUNNER_TEMP/bin:$PATH"
+if LOOKUP_DOWN=true bash "$tools_dir/publish.sh"; then exit 1; fi
+grep -Fx 'status=draft_unconfirmed' "$GITHUB_OUTPUT"
+grep -Fx "url=https://github.com/$GITHUB_REPOSITORY/pull/1" "$GITHUB_OUTPUT"
+git clone -q "$RUNNER_TEMP/origin.git" "$RUNNER_TEMP/retry"
+(cd "$RUNNER_TEMP/retry" && bash "$tools_dir/publish.sh")
+grep -Fx 'status=ready' "$GITHUB_OUTPUT"
+test "$(wc -l < "$RUNNER_TEMP/create-calls")" -eq 1
 test "$(git --git-dir="$RUNNER_TEMP/origin.git" rev-parse main)" = "$RELEASE"
 git --git-dir="$RUNNER_TEMP/origin.git" show-ref --verify "refs/heads/codex/autofix-$ISSUE-$RELEASE-$SIGNAL"
-export PR_URL=$(sed -n 's/^url=//p' "$GITHUB_OUTPUT")
+export PR_URL=$(sed -n 's/^url=//p' "$GITHUB_OUTPUT" | tail -1)
 PYTHONPATH="$tools_dir" python3 -B - <<'PY'
 import incident
 from unittest.mock import patch
 with patch.object(incident, "send_report") as sent:
     incident.report()
     msg = sent.call_args.args[0]
-    assert "https://github.com/synthetic/watheq/pull/1" in msg and "Review and merge" in msg
+    assert "https://github.com/synthetic/watheq/pull/1" in msg and "Review the draft" in msg
 PY

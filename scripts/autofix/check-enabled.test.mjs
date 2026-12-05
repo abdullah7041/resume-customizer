@@ -18,7 +18,7 @@ test('reports local configuration without sending a probe', async () => {
 test('reports only the authenticated readiness contract, including transient failures', async () => {
   for (const [status, reason, outcome] of [
     [200, 'workflow_readable', 'ready'], [200, '', 'misconfigured'], [302, '', 'misconfigured'],
-    [404, '', 'misconfigured'], [423, 'disabled', 'disabled'], [503, 'intake_configuration', 'misconfigured'],
+    [404, '', 'misconfigured'], [423, 'disabled', 'disabled'], [423, 'workflow_disabled', 'disabled'], [503, 'intake_configuration', 'misconfigured'],
     [503, 'workflow_access', 'misconfigured'], [503, 'github_unavailable', 'intake_unreachable'],
     [502, '', 'intake_unreachable'],
   ]) {
