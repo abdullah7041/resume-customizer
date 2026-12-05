@@ -40,6 +40,12 @@ describe('analytics initialization', () => {
     expect(moduleLoaded).not.toHaveBeenCalled();
 
     analyticsConsent = true;
+    vi.stubEnv('VITE_DEPLOY_CONTEXT', 'deploy-preview');
+    vi.stubEnv('VITE_POSTHOG_PREVIEW_ENABLED', 'true');
+    await analytics.init();
+    expect(moduleLoaded).not.toHaveBeenCalled();
+
+    vi.stubEnv('VITE_DEPLOY_CONTEXT', 'production');
     await analytics.init();
 
     expect(moduleLoaded).toHaveBeenCalledTimes(1);

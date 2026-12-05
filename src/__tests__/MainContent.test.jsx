@@ -1,6 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import MainContent from "../components/Layout/MainContent";
+import { saveAs } from "file-saver";
+import captureProductAnalytics from "../../netlify/functions/product-analytics";
+import { useConsentStore } from "../lib/stores/consentStore";
+import { trustResume } from "./fixtures/candidate-trust";
 import { useResumeStore } from "../lib/stores/resumeStore";
 import { useResumeLibraryStore } from "../lib/resumeLibrary";
 
@@ -15,6 +19,8 @@ const {
   createJobApplicationMock,
   onboardExtractMock,
   analyticsMock,
+  applyCreditsRemainingMock,
+  refetchCreditsMock,
   exportPdfMock,
   exportToSupabaseMock,
   supabaseAvailableMock,
@@ -29,6 +35,8 @@ const {
   generateClarificationsMock: vi.fn().mockResolvedValue({ clarifications: [] }),
   extractJobMetadataMock: vi.fn(() => Promise.resolve(null)),
   createJobApplicationMock: vi.fn(),
+  applyCreditsRemainingMock: vi.fn(),
+  refetchCreditsMock: vi.fn().mockResolvedValue(undefined),
   exportPdfMock: vi.fn(),
   exportToSupabaseMock: vi.fn(),
   supabaseAvailableMock: vi.fn(() => false),
@@ -43,14 +51,19 @@ const {
     trackJobMetadataExtractionFailed: vi.fn(),
     trackPipelineExportAttached: vi.fn(),
     trackOptimizationCompleted: vi.fn(),
+    trackUpload: vi.fn(),
+    trackTemplateSelected: vi.fn(),
+    trackExportClicked: vi.fn(),
+    trackExportFailed: vi.fn(),
+    trackExportSuccess: vi.fn(),
     track: vi.fn(),
   },
 }));
 
-const resumeUploadMockProps = vi.hoisted(() => ({ current: null }));
+const resumeUploadMockProps = vi.hoisted(() => ({ current: null, actual: null }));
 const jobFeedMockProps = vi.hoisted(() => ({ current: null }));
 const matchSectionMockProps = vi.hoisted(() => ({ current: null }));
-const optimizeSectionMockProps = vi.hoisted(() => ({ current: null, actual: null }));
+const optimizeSectionMockProps = vi.hoisted(() => ({ current: null, actual: null, freePreview: true }));
 const auxiliarySectionMockProps = vi.hoisted(() => ({ interview: null, bulk: null, coverLetter: null }));
 const pipelineMockProps = vi.hoisted(() => ({ current: null }));
 const mobileWorkflowMockProps = vi.hoisted(() => ({ current: null }));
@@ -90,6 +103,7 @@ vi.mock("../components/sections/UploadSection", () => {
     __esModule: true,
     default: (props) => {
       resumeUploadMockProps.current = props;
+      if (resumeUploadMockProps.actual) return React.createElement(resumeUploadMockProps.actual, props);
       return React.createElement("div", { "data-testid": "resume-upload-mock" });
     },
   };
@@ -176,7 +190,7 @@ vi.mock("../components/sections/OptimizeSection", async () => {
         React.createElement("button", {
           onClick: () => {
             setOptimizeStatus("pending");
-            void Promise.resolve(props.onOptimize?.("auto", { freePreview: true }))
+            void Promise.resolve(props.onOptimize?.("auto", { freePreview: optimizeSectionMockProps.freePreview }))
               .then((result) => setOptimizeStatus(result ? "completed" : "empty"))
               .catch(() => setOptimizeStatus("failed"));
           },
@@ -310,6 +324,7 @@ vi.mock("../services/api.js", () => ({
   generateClarifications: generateClarificationsMock,
   extractJobMetadata: extractJobMetadataMock,
   onboardExtract: onboardExtractMock,
+  getAuthHeaders: vi.fn(async () => ({ Authorization: "Bearer synthetic-auth-token" })),
   AI_DEFAULT_TEMPERATURE: 0.32,
   isAuthRequiredError: (error) =>
     error?.type === "AUTH_REQUIRED" || error?.code === "auth/required" || error?.status === 401,
@@ -324,11 +339,22 @@ vi.mock("../hooks/useUserCredits", () => ({
     credits: { remaining: 100, total: 100, feedbackCreditsEarned: 0, referralCreditsEarned: 0, resetDate: new Date().toISOString() },
     isLoading: false,
     error: null,
-    refetch: vi.fn().mockResolvedValue(undefined),
+    refetch: refetchCreditsMock,
+    applyCreditsRemaining: applyCreditsRemainingMock,
     showUpgrade: false,
     setShowUpgrade: vi.fn(),
     upgradeDismissedKey: null,
   }),
+}));
+
+vi.mock("../../netlify/lib/deploy-context.json", () => ({
+  default: { context: "deploy-preview", commit: "abcdef0123456789abcdef0123456789abcdef01" },
+}));
+
+vi.mock("file-saver", () => ({ default: { saveAs: vi.fn() }, saveAs: vi.fn() }));
+vi.mock("../lib/utils/pdfTextCheck", () => ({
+  checkPdfBlob: vi.fn(async () => ({ state: "text_checked" })),
+  expectedPdfText: vi.fn(() => ({ fields: [] })),
 }));
 
 describe("MainContent resume parsing", () => {
@@ -2129,6 +2155,142 @@ describe("MainContent resume parsing", () => {
     expect(optimizeResumeMock).toHaveBeenCalledTimes(1);
     warning.mockRestore();
   });
+
+  it.each(['enabled', 'disabled', 'offline'])('runs the synthetic Arabic product journey with analytics %s', async (analyticsMode) => {
+    const { default: i18n } = await import('../lib/i18n');
+    const { default: arabicTranslations } = await import('../locales/ar/index');
+    const previousLanguage = i18n.language;
+    const hadArabicTranslations = i18n.hasResourceBundle('ar', 'translation');
+    if (!hadArabicTranslations) i18n.addResourceBundle('ar', 'translation', arabicTranslations);
+    await import('../components/sections/TemplatesSection');
+    const { default: ActualUpload } = await vi.importActual('../components/sections/UploadSection');
+    const resume = trustResume('ar');
+    resume.basics.name = 'ليان مرشحة اصطناعية';
+    resume.basics.email = 'synthetic-candidate@example.invalid';
+    const source = [resume.basics.name, resume.basics.email, resume.basics.summary, 'أعدّت تقارير دورية وراجعت بيانات المبيعات الاصطناعية.'].join('\n');
+    const job = 'وصف وظيفة اصطناعي خاص بقياس التحليلات';
+    const rawError = 'internal provider trace secret';
+    const modelOutput = 'ناتج نموذج اصطناعي';
+    const requests = [];
+    const captures = [];
+    const pdf = new Blob(['%PDF-1.4 synthetic bytes'], { type: 'application/pdf' });
+    const api = vi.fn((url, options) => {
+      if (url === '/.netlify/functions/product-analytics') {
+        requests.push(JSON.parse(options.body));
+        expect(options.credentials).toBe('same-origin');
+        expect(options.referrerPolicy).toBe('no-referrer');
+        const request = new Request('https://preview.example.test' + url, options);
+        Object.defineProperty(request, 'headers', { value: new Headers({
+          ...options.headers, 'sec-fetch-site': 'same-origin',
+          'x-forwarded-for': '192.0.2.123', cookie: 'session=synthetic-session',
+        }) });
+        return captureProductAnalytics(request);
+      }
+      if (url === 'https://eu.i.posthog.com/i/v0/e/') {
+        captures.push(JSON.parse(options.body));
+        expect(options.headers).toEqual({ 'Content-Type': 'application/json' });
+        return analyticsMode === 'offline' ? Promise.reject(new Error('collector offline')) : Promise.resolve({ ok: true });
+      }
+      if (url === '/.netlify/functions/generate-pdf') return Promise.resolve({ ok: true, status: 200, blob: async () => pdf });
+      throw new Error('Unexpected network request in synthetic test');
+    });
+
+    vi.stubGlobal('fetch', api);
+    vi.stubEnv('VITE_DEPLOY_CONTEXT', 'deploy-preview');
+    vi.stubEnv('VITE_POSTHOG_PREVIEW_ENABLED', String(analyticsMode !== 'disabled'));
+    vi.stubEnv('POSTHOG_PREVIEW_ENABLED', 'true');
+    vi.stubEnv('POSTHOG_PREVIEW_PROJECT_KEY', 'phc_local_stub');
+    vi.stubEnv('POSTHOG_PREVIEW_REGION', 'eu');
+    useConsentStore.getState().acceptAll();
+    resumeUploadMockProps.actual = ActualUpload;
+    optimizeSectionMockProps.freePreview = false;
+    refetchCreditsMock.mockClear();
+    applyCreditsRemainingMock.mockClear();
+    saveAs.mockClear();
+    localStorage.setItem('watheq:lastActiveTab', 'resume');
+    const saveResume = vi.spyOn(useResumeLibraryStore.getState(), 'saveResume')
+      .mockResolvedValue({ id: 'synthetic-device-resume' });
+    useResumeStore.getState().setHasDownloaded(false);
+    parseResumeMock.mockResolvedValueOnce({ data: resume, plainText: source });
+    optimizeResumeStreamMock
+      .mockRejectedValueOnce(Object.assign(new Error(rawError), { status: 500, code: 'UNTRUSTED_PROVIDER_ERROR' }))
+      .mockRejectedValueOnce(Object.assign(new Error(rawError), { status: 404, code: 'STREAM_UNAVAILABLE' }));
+    optimizeResumeMock.mockResolvedValueOnce({ cards: [], keywords: { add: [], remove: [], neutral: [] },
+      source: 'gemini', model: modelOutput, creditsRemaining: 93 });
+    await i18n.changeLanguage('ar');
+    const view = render(<MainContent />);
+
+    try {
+      const file = new File([source], 'candidate-private-name.txt', { type: 'text/plain' });
+      const fileInput = view.container.querySelector('input[type="file"]');
+      expect(fileInput).toBeTruthy();
+      fireEvent.change(fileInput, { target: { files: [file] } });
+      await waitFor(() => expect(useResumeStore.getState().originalResume?.basics?.email).toBe(resume.basics.email));
+      expect(parseResumeMock).toHaveBeenCalledTimes(1);
+      expect(saveResume).toHaveBeenCalledTimes(1);
+
+      const navigate = (tab) => act(() => {
+        window.dispatchEvent(new CustomEvent('watheq:navigate-tab', { detail: { tab } }));
+      });
+      navigate('match');
+      await screen.findByTestId('job-match-mock');
+      act(() => matchSectionMockProps.current.onJobDescriptionChange(job));
+      navigate('optimize');
+      fireEvent.click(await screen.findByRole('button', { name: 'Run optimize' }));
+      await waitFor(() => expect(useResumeStore.getState().optimizeRun?.status).toBe('failed'));
+      expect(applyCreditsRemainingMock).not.toHaveBeenCalled();
+      expect(refetchCreditsMock).not.toHaveBeenCalled();
+      const retryLabel = i18n.t('sections.optimize.failure.retry', 'Retry optimization');
+      fireEvent.click(screen.getByRole('button', { name: retryLabel }));
+      await waitFor(() => expect(useResumeStore.getState().optimizeRun?.status).toBe('succeeded'));
+      expect(optimizeResumeStreamMock).toHaveBeenCalledTimes(2);
+      expect(optimizeResumeMock).toHaveBeenCalledTimes(1);
+      expect(applyCreditsRemainingMock.mock.calls).toEqual([[93]]);
+      expect(refetchCreditsMock).not.toHaveBeenCalled();
+
+      navigate('templates');
+      const downloadLabel = i18n.t('sections.templates.downloadPdfAnyway', 'Download PDF anyway');
+      const [download] = await screen.findAllByRole('button', { name: downloadLabel }, { timeout: 8000 });
+      fireEvent.click(download);
+      await waitFor(() => expect(useResumeStore.getState().hasDownloaded).toBe(true));
+      expect(saveAs).toHaveBeenCalledExactlyOnceWith(pdf, expect.stringMatching(/\.pdf$/));
+      expect(api.mock.calls.filter(([url]) => url === '/.netlify/functions/generate-pdf')).toHaveLength(1);
+
+      if (analyticsMode === 'disabled') {
+        expect(requests).toEqual([]);
+        expect(captures).toEqual([]);
+      } else {
+        await waitFor(() => expect(captures).toHaveLength(4));
+        const flowId = requests[0]?.flow_id;
+        expect(flowId).toMatch(/^[0-9a-f-]{36}$/);
+        expect(requests).toEqual([
+          { event: 'cv_import_finished', outcome: 'success' },
+          { event: 'optimize_finished', outcome: 'failure', error_code: 'optimize_failed' },
+          { event: 'optimize_finished', outcome: 'success' },
+          { event: 'pdf_export_finished', outcome: 'success' },
+        ].map(event => ({ ...event, flow_id: flowId, locale: 'ar', duration_ms: expect.any(Number) })));
+        expect(captures).toEqual(requests.map(({ event, flow_id, ...props }) => ({
+          api_key: 'phc_local_stub', event, distinct_id: flow_id,
+          properties: { ...props, release: 'abcdef0123456789abcdef0123456789abcdef01',
+            $process_person_profile: false, $geoip_disable: true },
+        })));
+        for (const value of [resume.basics.name, resume.basics.email, job, rawError, modelOutput,
+          'candidate-private-name.txt', 'synthetic-auth-token', 'synthetic-session', '192.0.2.123', authMockState.user.id]) {
+          expect(JSON.stringify([requests, captures])).not.toContain(value);
+        }
+      }
+    } finally {
+      view.unmount();
+      saveResume.mockRestore();
+      await i18n.changeLanguage(previousLanguage);
+      if (!hadArabicTranslations) i18n.removeResourceBundle('ar', 'translation');
+      resumeUploadMockProps.actual = null;
+      optimizeSectionMockProps.freePreview = true;
+      useConsentStore.getState().rejectAll();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  }, 25_000);
 
   it("fires the optimize-completion analytics event exactly once on the SSE success path", async () => {
     localStorage.setItem("watheq:lastActiveTab", "optimize");

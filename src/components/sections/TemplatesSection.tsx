@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/react';
 import { getTemplateConfig } from '@/components/templates/registry';
+import { startFunnelAttempt } from '@/services/productAnalytics';
 import { getPrivateSessionRevision } from '@/lib/auth/privateSession';
 // src/components/sections/TemplatesSection.tsx
 /**
@@ -51,6 +52,14 @@ import type { TextPdfBlock, StyledPdfStyle } from '@/types/text-pdf';
 import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription, DialogClose } from '@/components/ui/shadcn/dialog';
 
 const ResumeDiffView = lazy(() => import("./ResumeDiffView"));
+
+function readPdfDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('PDF read failed'));
+    reader.readAsDataURL(blob);
+  });
+}
 
 const DRAG_HANDLE_KEYBOARD_STEP_PX = 12;
 const RECOVERY_BUTTON_CLASS = 'rounded-md border border-line bg-surface px-3 py-2 text-ink hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50';
@@ -512,9 +521,10 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
   }, [isDragging, handleDragMove, handleDragEnd]);
 
   // Download PDF — Server-side Puppeteer rendering
-  const performDownloadPdf = async (attempt: NonNullable<typeof pdfRecovery>) => {
+  const performDownloadPdf = async (attempt: NonNullable<typeof pdfRecovery>, finishPdf?: ReturnType<typeof startFunnelAttempt>) => {
     const { resume: exportResume, preview: previewSnapshot } = attempt;
     if (isDownloading || !isCurrentExport(attempt.id)) return;
+    finishPdf ??= startFunnelAttempt('pdf_export_finished', i18n?.language);
     setIsDownloading(true);
     setExportError(null);
     analytics.trackExportClicked(attempt.templateId, 'pdf');
@@ -644,6 +654,7 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
           setExportError(t('sections.templates.export.styledUnsupported', 'This Arabic PDF could not preserve every character safely. Choose DOCX or review the Text PDF layout.'));
           reportFailure('styled_unsupported');
           analytics.trackExportFailed(attempt.templateId, 'pdf', 'styled_unsupported');
+          finishPdf('unsupported');
           return;
         }
         // 429 (rate limited) and 503 (renderer still starting) are both 'try again
@@ -653,6 +664,7 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
         if (response.status === 429 || response.status === 503) {
           reportFailure(`server_${response.status}`);
           analytics.trackExportFailed(attempt.templateId, 'pdf', `server_${response.status}`);
+          finishPdf(response.status === 429 ? 'rate_limited' : 'renderer_busy');
           setExportError(exportBusyMessage);
           setPdfRecovery(attempt);
           return;
@@ -668,6 +680,7 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
         setPdfRecovery(attempt);
         setExportError(exportFailureMessage);
         analytics.trackExportFailed(attempt.templateId, 'pdf', 'empty_file');
+        finishPdf('empty_pdf');
         return;
       }
       stage = 'text_check';
@@ -681,6 +694,7 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
           : t('sections.templates.export.unverified', 'Selectable text could not be verified. Review this PDF before using it.'));
         reportFailure('text_unverified', pdfOutcome(quality.reason));
         analytics.trackExportFailed(attempt.templateId, 'pdf_unverified', quality.reason ?? 'text_check');
+        finishPdf('text_unverified');
         return;
       }
 
@@ -690,22 +704,21 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
       stage = 'download';
       const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
+      const downloadName = typeof filename === 'string' && filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
       if (isIOS) {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          if (!isCurrentExport(attempt.id)) return;
-          const a = document.createElement('a');
-          a.style.display = 'none';
-          a.href = reader.result as string;
-          a.download = typeof filename === 'string' && filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-        };
-        reader.readAsDataURL(blob);
+        const dataUrl = await readPdfDataUrl(blob);
+        if (!isCurrentExport(attempt.id)) return;
+        const anchor = document.createElement('a');
+        anchor.style.display = 'none';
+        anchor.href = dataUrl;
+        anchor.download = downloadName;
+        document.body.append(anchor);
+        anchor.click();
+        anchor.remove();
       } else {
-        saveAs(blob, typeof filename === 'string' && filename.endsWith('.pdf') ? filename : `${filename}.pdf`);
+        saveAs(blob, downloadName);
       }
+      finishPdf();
 
       analytics.trackExportSuccess(attempt.templateId, 'pdf_text_checked');
       setPdfRecovery(null);
@@ -718,6 +731,7 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
       reportFailure(err instanceof DOMException && err.name === 'TimeoutError' ? 'timeout' : 'export_failed');
       console.error('[PDFDownload] Export failed', { stage, httpStatus, templateId: attempt.templateId });
       analytics.trackExportFailed(attempt.templateId, 'pdf', 'server_error');
+      finishPdf(err instanceof DOMException && err.name === 'TimeoutError' ? 'timeout' : 'export_failed');
       setPdfRecovery(attempt);
       setExportError(exportFailureMessage);
     } finally {
@@ -728,6 +742,7 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
 
   const downloadTextPdf = async (attempt: NonNullable<typeof pdfRecovery>) => {
     if (isDownloading || !isCurrentExport(attempt.id) || textPdfReview !== attempt) return;
+    const finishPdf = startFunnelAttempt('pdf_export_finished', i18n?.language);
     const reviewGeneration = textReviewGenerationRef.current;
     const current = () => isCurrentExport(attempt.id) && reviewGeneration === textReviewGenerationRef.current;
     setIsDownloading(true);
@@ -751,26 +766,24 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
           : code === 'pdf/text-font-unavailable'
             ? t('sections.templates.export.textUnavailable', 'Text PDF is temporarily unavailable. Try again or choose another export option.')
             : response.status === 429 || response.status === 503 ? exportBusyMessage : exportFailureMessage);
+        finishPdf(code === 'pdf/text-unsupported' ? 'unsupported' : response.status === 429 ? 'rate_limited'
+          : response.status === 503 || code === 'pdf/text-font-unavailable' ? 'renderer_busy' : 'export_failed');
         return;
       }
       const blob = await response.blob();
       if (!current()) return;
-      if (!blob.size) { reportUserOutcome('pdf_corrupt'); setExportError(exportFailureMessage); return; }
+      if (!blob.size) { reportUserOutcome('pdf_corrupt'); setExportError(exportFailureMessage); finishPdf('empty_pdf'); return; }
       const quality = await checkPdfBlob(blob, expectedPdfText(attempt.resume, attempt.preview));
       if (!current()) return;
       if (quality.state !== 'text_checked') {
+        finishPdf('text_unverified');
         reportUserOutcome(pdfOutcome(quality.reason));
         setExportError(t('sections.templates.export.textUnverified', 'Text PDF did not pass the text check. Choose another export option.'));
         return;
       }
       const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       if (isIOS) {
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onloadend = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('PDF read failed'));
-          reader.onerror = () => reject(new Error('PDF read failed'));
-          reader.readAsDataURL(blob);
-        });
+        const dataUrl = await readPdfDataUrl(blob);
         if (!current()) return;
         const anchor = document.createElement('a');
         anchor.href = dataUrl; anchor.download = filename;
@@ -786,8 +799,13 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
       analytics.trackExportSuccess(attempt.templateId, 'pdf_text_checked');
       requestValueMomentFeedbackPrompt('export_success');
       useResumeStore.getState().setHasDownloaded(true);
-    } catch {
-      if (current()) { reportUserOutcome('pdf_export_failed'); setExportError(exportFailureMessage); }
+      finishPdf();
+    } catch (error) {
+      if (current()) {
+        reportUserOutcome('pdf_export_failed');
+        setExportError(exportFailureMessage);
+        finishPdf(error instanceof DOMException && error.name === 'TimeoutError' ? 'timeout' : 'export_failed');
+      }
     } finally {
       if (isCurrentExport(attempt.id)) setIsDownloading(false);
     }
@@ -796,6 +814,7 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
   const downloadImageOnlyPdf = async (attempt: NonNullable<typeof pdfRecovery>) => {
     const { resume: exportResume, preview: previewSnapshot } = attempt;
     if (isDownloading || !isCurrentExport(attempt.id)) return;
+    const finishPdf = startFunnelAttempt('pdf_export_finished', i18n?.language);
     setIsDownloading(true);
     setExportError(null);
       try {
@@ -979,9 +998,11 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
         if (outcome === 'pdf_corrupt' || outcome === 'pdf_blank') {
           reportUserOutcome(outcome);
           setExportError(exportFailureMessage);
+          finishPdf('export_failed');
           return;
         }
         saveAs(blob, finalFilename);
+        finishPdf();
 
         analytics.trackExportSuccess(attempt.templateId, 'pdf_image');
         setPdfRecovery(null);
@@ -1001,6 +1022,7 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
           isTimeout ? 'fallback_timeout' : isBlankCanvas ? 'fallback_blank' : 'client_fallback_error'
         );
         setExportError(isTimeout ? exportTimeoutMessage : exportFailureMessage);
+        finishPdf(isTimeout ? 'timeout' : 'export_failed');
       } finally {
       if (isCurrentExport(attempt.id)) setIsDownloading(false);
       }
@@ -1049,6 +1071,7 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
 
   const reviewAndDownload = async (action: 'pdf' | 'docx', confirmation = legacyConfirmation, id = exportAttemptIdRef.current) => {
     if (!hasRealResume || !resumeData || !isCurrentExport(id)) return;
+    const finishPdf = action === 'pdf' ? startFunnelAttempt('pdf_export_finished', i18n?.language) : undefined;
     // Capture every export's input identity and canonical composition before the fingerprint's first await.
     const preview = action === 'pdf' ? document.querySelector<HTMLElement>('[data-resume-preview]') : null;
     const previewSnapshot = preview ? cloneVisiblePdfPreview(preview) : undefined;
@@ -1075,12 +1098,14 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
       if (!isCurrentExport(id)) return;
       console.error('[TemplatesSection] Export review failed:', summarizeErrorForConsole(error));
       setExportError(exportFailureMessage);
+      finishPdf?.('preflight_failed');
       return;
     }
     if (!isCurrentExport(id)) return;
     // PDF uses captured DOM; reject if that preview was rendered from a different document.
     if (JSON.stringify(snapshot.resume) !== JSON.stringify(resumeData)) {
       setExportError(exportFailureMessage);
+      finishPdf?.('preflight_failed');
       return;
     }
     const decision = reviewExport({ documentFingerprint: snapshot.documentFingerprint,
@@ -1091,6 +1116,7 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
       } else {
         setExportError(t('sections.templates.export.reviewRequired', 'Review the highlighted changes before downloading.'));
         onReviewSections?.(decision.sectionIds);
+        finishPdf?.('review_required');
       }
       return;
     }
@@ -1098,11 +1124,12 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
     if (action === 'pdf') {
       if (!previewSnapshot) {
         setExportError(exportFailureMessage);
+        finishPdf?.('preflight_failed');
         return;
       }
       await performDownloadPdf({ id, resume: snapshot.resume, preview: previewSnapshot, blocks, presentation, templateId: selectedTemplate.id as TemplateId,
         direction: contentDirection, marginTop: state.displayOptions?.marginTop, marginBottom: state.displayOptions?.marginBottom, marginSide: state.displayOptions?.marginSide,
-        keywords: [...(state.optimizationMetrics?.jdKeywords ?? [])], boldKeywords: state.displayOptions?.boldKeywords ?? true });
+        keywords: [...(state.optimizationMetrics?.jdKeywords ?? [])], boldKeywords: state.displayOptions?.boldKeywords ?? true }, finishPdf);
     } else {
       await performDownloadDocx(snapshot.resume, undefined, id);
     }
@@ -1375,7 +1402,14 @@ export default function TemplateGallery({ resumeData: propResumeData, optimizati
                 <button type="button" className={RECOVERY_BUTTON_CLASS} disabled={isDownloading || isDownloadingDocx} onClick={() => void performDownloadDocx(pdfRecovery.resume, pdfRecovery)}>{t('sections.templates.export.downloadDocx', 'Download DOCX')}</button>
                 {pdfRecovery.blob && <button type="button" className={RECOVERY_BUTTON_CLASS} disabled={isDownloading || isDownloadingDocx} onClick={() => {
                   if (!isCurrentExport(pdfRecovery.id)) return;
-                  saveAs(pdfRecovery.blob!, getSmartFilename(pdfRecovery.resume, pdfRecovery.templateId, 'pdf'));
+                  const finishPdf = startFunnelAttempt('pdf_export_finished', i18n?.language);
+                  try {
+                    saveAs(pdfRecovery.blob!, getSmartFilename(pdfRecovery.resume, pdfRecovery.templateId, 'pdf'));
+                    finishPdf();
+                  } catch (error) {
+                    finishPdf('export_failed');
+                    throw error;
+                  }
                   analytics.trackExportSuccess(pdfRecovery.templateId, 'pdf_unverified');
                   setPdfRecovery(null);
                   useResumeStore.getState().setHasDownloaded(true);

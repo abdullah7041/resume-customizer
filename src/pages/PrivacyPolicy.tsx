@@ -1,3 +1,5 @@
+import { useConsentStore } from '@/lib/stores/consentStore';
+import { isPostHogPreviewEnabled } from '@/services/posthogPreview';
 import { useTranslation } from 'react-i18next';
 
 const PRIVACY_POLICY_EFFECTIVE_DATE = new Date('2026-08-15T00:00:00.000Z');
@@ -8,6 +10,8 @@ const PRIVACY_POLICY_DATE_FORMATTERS = {
 
 export function PrivacyPolicy() {
   const { t, i18n } = useTranslation();
+  const analyticsConsent = useConsentStore(state => state.analyticsConsent);
+  const setConsent = useConsentStore(state => state.setConsent);
   const isArabic = i18n.language === 'ar';
   const effectiveDate = PRIVACY_POLICY_DATE_FORMATTERS[isArabic ? 'ar' : 'en'].format(PRIVACY_POLICY_EFFECTIVE_DATE);
 
@@ -67,6 +71,17 @@ export function PrivacyPolicy() {
             </div>
           </div>
         </section>
+
+        {isPostHogPreviewEnabled() && (
+          <section className="mb-8">
+            <h2 className="mb-4 text-xl font-bold">{t('privacy.productAnalytics.title')}</h2>
+            <label className="flex w-fit cursor-pointer items-center gap-2">
+              <input type="checkbox" checked={analyticsConsent}
+                onChange={event => setConsent('analyticsConsent', event.target.checked)} />
+              {t('privacy.productAnalytics.allow')}
+            </label>
+          </section>
+        )}
 
         {/* Purpose of Processing */}
         <section className="mb-8">
@@ -151,7 +166,7 @@ export function PrivacyPolicy() {
             {t('privacy.sections.providers.title')}
           </h2>
           <p className="text-[color:var(--ink-muted)] leading-relaxed">
-            {t('privacy.sections.providers.content')}
+            {t(isPostHogPreviewEnabled() ? 'privacy.sections.providers.previewContent' : 'privacy.sections.providers.content')}
           </p>
         </section>
 

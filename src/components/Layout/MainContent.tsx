@@ -60,6 +60,7 @@ import { GlassCard } from "../ui/GlassCard";
 import { ParallaxContainer } from "../ui/ParallaxSection";
 import { attachExportToJobApplication, createJobApplication, updateJobApplication } from "@/services/pipeline";
 import { shouldAutoSaveJob } from "@/lib/utils/pipelineAutoSave";
+import { resetAnalyticsFlow, startFunnelAttempt } from '@/services/productAnalytics';
 import { analytics } from "../../services/analytics";
 import type { ExtractedJobCriteria, ExtractedJobMetadata, JobApplication } from "@/types/pipeline";
 import type { ResumeTruthCheckResult } from "../../types/truth-check";
@@ -214,7 +215,13 @@ const JOB_STORAGE_KEY = "watheq:lastJobDescription";
 const MATCH_RUBRIC_VERSION = 'match-v1';
 const OPTIMIZE_RUBRIC_VERSION = 'optimize-v1';
 type MatchRequest = { id: string; input: AssessmentInput; context?: AssessmentContext; failed?: boolean };
-type OptimizeRequest = { id: string; input: AssessmentInput; context?: AssessmentContext; inFlight: boolean };
+type OptimizeRequest = {
+  id: string;
+  input: AssessmentInput;
+  context?: AssessmentContext;
+  inFlight: boolean;
+  finishAnalytics: ReturnType<typeof startFunnelAttempt>;
+};
 
 const sameMatchInput = (left: AssessmentInput | undefined, right: AssessmentInput): boolean => {
   if (!left) return false;
@@ -934,6 +941,7 @@ export default function MainContent() {
     const active = libraryEntries.find(entry => entry.id === activeResumeId);
     if (!active) {
       if (projectedResumeId.current) {
+        resetAnalyticsFlow();
         projectedResumeId.current = null;
         setResumeData('');
         useResumeStore.getState().resetForNewUpload();
@@ -941,6 +949,7 @@ export default function MainContent() {
       return;
     }
     if (projectedResumeId.current === active.id) return;
+    resetAnalyticsFlow();
 
     const previous = libraryEntries.find(entry => entry.id === projectedResumeId.current);
     const previousKey = previous ? `${previous.id}:${previous.fingerprint}` : null;
@@ -1562,6 +1571,7 @@ export default function MainContent() {
   }, [pushToast, resetPipelineContext, setJobDescription, t]);
 
   const handleClearResume = useCallback(() => {
+    resetAnalyticsFlow();
     if (typeof window === "undefined") return;
     // The store holds the parsed CV; this component holds the text that gates the
     // tabs. Clearing one and not the other left the app disagreeing with itself —
@@ -2069,6 +2079,7 @@ export default function MainContent() {
       if (!isCurrentOptimize(request)) return null;
       const { resumeText, jobDescription, language } = request.input;
       if (!resumeText || !jobDescription) return null;
+      const finishOptimize = request.finishAnalytics;
       const recovery = retryOptimizeArgs.current?.recovery;
       if (recovery) ({ workHistory, userClarifications, userHardStops } = recovery);
       try {
@@ -2324,6 +2335,7 @@ export default function MainContent() {
 
         setFlowProgress(100);
         scheduleTimeout(() => { if (isCurrentOptimize(request)) setFlowProgress(0); }, 900);
+        finishOptimize();
         return result;
       } catch (error: any) {
         if (!isCurrentOptimize(request)) return null;
@@ -2372,6 +2384,14 @@ export default function MainContent() {
           { id: TOAST_IDS.optimize }
         );
 
+        if (!pending) {
+          finishOptimize(noEdits ? 'no_verified_edits'
+            : error.isBillingStateUnknown ? 'result_unconfirmed'
+            : status === 401 || status === 403 ? 'auth_required'
+            : status === 429 ? 'rate_limited'
+            : status === 408 || status === 504 || code === 'OPTIMIZE_TIMEOUT' || code === 'AI_TIMEOUT' ? 'timeout'
+            : 'optimize_failed');
+        }
         throw error;
       } finally {
         request.inFlight = false;
@@ -2403,7 +2423,12 @@ export default function MainContent() {
       const input: AssessmentInput = { resumeText: resumeData.plainText, jobDescription,
         language: i18n.language === 'ar' ? 'ar' : 'en', kind: 'optimize',
         isOptimized: false, rubricVersion: OPTIMIZE_RUBRIC_VERSION };
-      const request: OptimizeRequest = { id: crypto.randomUUID(), input, inFlight: true };
+      const request: OptimizeRequest = {
+        id: crypto.randomUUID(),
+        input,
+        inFlight: true,
+        finishAnalytics: startFunnelAttempt('optimize_finished', input.language),
+      };
       optimizeRequest.current = request;
       latestOptimizeContext.current = null;
       try {
@@ -2414,6 +2439,7 @@ export default function MainContent() {
           optimizeRequest.current = null;
           pushToast({ type: 'danger', title: t('toasts.optimizationFailed'),
             description: t('toasts.contextUnavailable', 'Could not identify the current inputs. Please retry.') });
+          request.finishAnalytics('optimize_failed');
         }
         return null;
       }
