@@ -142,10 +142,18 @@ jobs:
           ORIGIN: ${{ vars.AUTOFIX_PRODUCTION_ORIGIN }}
           PROBE: ${{ secrets.AUTOFIX_PROBE_TOKEN }}
         run: node scripts/autofix/check-enabled.mjs
+      - name: Issue a repository-scoped publisher token
+        id: publisher
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.AUTOFIX_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOFIX_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
       - id: publish
         run: bash scripts/autofix/publish.sh
         env:
-          GH_TOKEN: ${{ secrets.AUTOFIX_PR_TOKEN }}
+          GH_TOKEN: ${{ steps.publisher.outputs.token }}
           VERIFY_EVIDENCE: ${{ needs.verify.outputs.evidence }}
           BASE_SHA: ${{ needs.claim.outputs.base }}
   report:
