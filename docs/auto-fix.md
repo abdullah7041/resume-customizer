@@ -12,7 +12,8 @@ A production Sentry issue alert calls the signed Netlify endpoint. The endpoint 
 | Scope | Settings | Rotation |
 | --- | --- | --- |
 | Netlify production Functions | `AUTOFIX_REPOSITORY`, `AUTOFIX_DISPATCH_TOKEN`, `AUTOFIX_SENTRY_PROJECT`, `AUTOFIX_SENTRY_SECRET` | Update the repository-scoped Actions read/write credential in Netlify, verify the heartbeat and revoke the old token. Rotate the Sentry integration client secret and update Netlify together. |
-| GitHub environment `autofix` | `AUTOFIX_OPENROUTER_KEY`, `AUTOFIX_PR_TOKEN`, `AUTOFIX_SENTRY_COMMENT_TOKEN` | Use a dedicated OpenRouter key with $5 monthly limit and BYOK included. Replace the key and revoke the old one after checking budget configuration. Use a dedicated repair identity for PRs and a project-scoped Sentry credential with issue comment permission. |
+| GitHub environment `autofix` | `AUTOFIX_OPENROUTER_KEY`, `AUTOFIX_SENTRY_COMMENT_TOKEN` | Use a dedicated OpenRouter key with $5 monthly limit and BYOK included. Replace the key and revoke the old one after checking budget configuration. Use a project-scoped Sentry credential with issue comment permission. |
+| GitHub environment `autofix` | Variable `AUTOFIX_APP_CLIENT_ID` and secret `AUTOFIX_APP_PRIVATE_KEY` | Install the private publisher App only on this repository with Contents and Pull requests read/write. Each publish job requests a short-lived token. Verify the replacement key before revoking the old one. |
 | Both environments | `AUTOFIX_PROBE_TOKEN`, `AUTOFIX_TELEGRAM_TOKEN`, `AUTOFIX_TELEGRAM_CHAT` | Replace matching probe and bot values in both environments. Re-run heartbeat and verify receipt in the authorized chat. |
 | Netlify watchdog | Existing Upstash REST URL and token | Rotate using the existing shared Redis procedure. Confirm the watchdog can read/write its alert markers. |
 
