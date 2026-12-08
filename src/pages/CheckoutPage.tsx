@@ -1,3 +1,4 @@
+import { checkoutUrl, offerValues, PACK_ID } from '@/lib/pricing/offer';
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
@@ -24,7 +25,8 @@ type Reference = z.infer<typeof referenceSchema>;
 type CheckoutLanguage = 'ar' | 'en';
 
 function returnedPayment() {
-  return new URLSearchParams(window.location.search || sessionStorage.getItem(returnStorageKey) || '');
+  const pending = sessionStorage.getItem(returnStorageKey);
+  return new URLSearchParams(window.location.pathname === '/' && pending ? pending : window.location.search);
 }
 
 function readReference(ownerId: string): Reference | null {
@@ -39,8 +41,9 @@ function readReference(ownerId: string): Reference | null {
   return referenceSchema.safeParse(value).data ?? null;
 }
 
-function saveReference(ownerId: string, reference: Reference | null) {
-  window.history.replaceState({ ...window.history.state, watheqPayment: reference && { ...reference, ownerId } }, '', returnedPayment().get('walletTest') === '1' ? '/checkout?walletTest=1' : '/checkout');
+function saveReference(ownerId: string, reference: Reference | null, language: CheckoutLanguage) {
+  const url = checkoutUrl(language) + (returnedPayment().get('walletTest') === '1' ? '&walletTest=1' : '');
+  window.history.replaceState({ ...window.history.state, watheqPayment: reference && { ...reference, ownerId } }, '', url);
 }
 
 function outcome(payment: PaymentStatus, reference: Reference) {
@@ -86,9 +89,9 @@ function PaymentPanel({ ownerId, language, config, express }: { express: boolean
   const formTitle = method === 'apple-pay' ? 'Apple Pay' : t('pricing.checkout.formTitle');
 
   useEffect(() => {
-    if (reference || !createRequest.current) saveReference(ownerId, reference);
+    if (reference || !createRequest.current) saveReference(ownerId, reference, language);
     sessionStorage.removeItem(returnStorageKey);
-  }, [ownerId, reference]);
+  }, [ownerId, reference, language]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -104,14 +107,14 @@ function PaymentPanel({ ownerId, language, config, express }: { express: boolean
       const { paymentId, sessionId } = await createRequest.current;
       if (!active) return;
 
-      saveReference(ownerId, { paymentId, method });
+      saveReference(ownerId, { paymentId, method }, language);
       const finish = (payload: unknown, callback: NonNullable<Reference['callback']>) => {
         if (!active || finished) return;
         finished = true;
         const orderId = z.object({ orderId: geideaGuid }).safeParse(payload).data?.orderId;
         const completed = { paymentId, orderId, method, callback };
         setResult(null);
-        saveReference(ownerId, completed);
+        saveReference(ownerId, completed, language);
         setReference(completed);
       };
 
@@ -236,16 +239,16 @@ function PaymentPanel({ ownerId, language, config, express }: { express: boolean
     {isSandbox && <p className="rounded-lg bg-amber-100 p-3 text-sm text-amber-950 dark:bg-amber-900/40 dark:text-amber-100">{t('pricing.checkout.sandbox')}</p>}
     {enabled && !reference && !invalidReturn && !method && <DirectCardForm language={language}
       express={express} onWallet={!express || supportsApplePay ? () => setMethod(express ? 'apple-pay' : 'hosted') : undefined}
-      remember={(paymentId, orderId) => saveReference(ownerId, { paymentId, orderId })}
+      remember={(paymentId, orderId) => saveReference(ownerId, { paymentId, orderId }, language)}
       onSubmitted={(paymentId, orderId) => setReference({ paymentId, orderId })} />}
     <div id={containerId} ref={hostRef} className="min-w-0 [&>iframe]:block [&>iframe]:max-w-full [&>iframe]:border-0" hidden={!formReady || Boolean(reference)} />
-    <p role="status" className="empty:sr-only">{statusMessage && t(`pricing.checkout.${statusMessage}`)}</p>
+    <p role="status" className="empty:sr-only">{statusMessage && t(`pricing.checkout.${statusMessage}`, offerValues(language))}</p>
     {method === 'apple-pay' && startupError && !reference && <button type="button" className={linkClass} onClick={() => {
       setMethod(undefined);
       createRequest.current = null;
       setFormReady(false);
       setStartupError(false);
-      saveReference(ownerId, null);
+      saveReference(ownerId, null, language);
     }}>{t('pricing.card.useCard')}</button>}
     {canRetry && <button type="button" className={actionClass} onClick={retry}>{t('pricing.checkout.new')}</button>}
   </>;
@@ -272,15 +275,26 @@ export default function CheckoutPage() {
   const config = usePaymentConfig();
   const [signInError, setSignInError] = useState(false);
   const language = i18n.resolvedLanguage?.startsWith('ar') || i18n.language?.startsWith('ar') ? 'ar' : 'en';
+  const values = offerValues(language);
   const skyline = getSkylineUrls();
   const params = returnedPayment();
   const hasReturn = Boolean(params.get('payment') ?? params.get('paymentId'));
 
   async function signIn() {
     setSignInError(false);
-    sessionStorage.setItem(returnStorageKey, window.location.search || '?checkout=1');
-    try { await signInWithGoogle({ intent: 'signin' }); }
-    catch { setSignInError(true); }
+    const intent = new URLSearchParams({ pack: PACK_ID, lang: language });
+    for (const key of ['payment', 'paymentId', 'orderId', 'walletTest']) {
+      const value = params.get(key);
+      if (value) intent.set(key, value);
+    }
+    sessionStorage.setItem(returnStorageKey, '?' + intent);
+    try {
+      if (await signInWithGoogle({ intent: 'signin' })) return;
+    } catch {
+      // The provider can reject or return without a redirect.
+    }
+    sessionStorage.removeItem(returnStorageKey);
+    setSignInError(true);
   }
 
   return (
@@ -292,22 +306,24 @@ export default function CheckoutPage() {
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-emerald-950/50 md:bg-emerald-950/65" />
       <div className="grid w-full min-w-0 max-w-lg gap-4 rounded-2xl bg-surface-strong p-4 shadow-xl sm:p-6 md:max-w-6xl md:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] md:items-center md:gap-12 md:bg-transparent md:p-0 md:shadow-none">
         <section className="min-w-0 space-y-1.5 md:space-y-4 md:text-white">
-          <a href="/" className={linkClass}>{t('pricing.checkout.back')}</a>
+          <a href="/" onClick={() => sessionStorage.removeItem(returnStorageKey)} className={linkClass}>{t('pricing.checkout.back')}</a>
           <p className="text-xl font-bold md:text-4xl">{t('common.appName')}</p>
-          <h1 className="sr-only md:not-sr-only md:text-xl md:font-semibold">{t('pricing.pack.title')}</h1>
-          <p className="text-lg font-semibold md:text-4xl">{t('pricing.checkout.summary')}</p>
+          <h1 className="sr-only">{t('pricing.title')}</h1>
+          <p className="text-lg font-semibold md:text-4xl">{t('pricing.checkout.summary', values)}</p>
           <p className="text-sm text-ink-muted md:text-base md:text-white">{t('pricing.checkout.packNote')}</p>
         </section>
         <section aria-label={t('pricing.checkout.formTitle')} className="min-w-0 space-y-3 md:rounded-2xl md:bg-surface-strong md:p-5 md:shadow-xl">
-          {loading ? <p role="status">{t('pricing.checkout.loading')}</p>
+          {params.has('pack') && params.get('pack') !== PACK_ID && !hasReturn ? <p role="status">{t('pricing.checkout.invalid')}</p>
+            : loading ? <p role="status">{t('pricing.checkout.loading')}</p>
             : user ? <AccountCheckout key={user.id} ownerId={user.id} language={language} config={config} />
               : !config ? <p role="status">{t('pricing.checkout.loading')}</p>
-                : config.enabled || hasReturn ? <button type="button" className={actionClass} onClick={() => void signIn()}>{t('pricing.checkout.signIn')}</button>
+                : config.enabled || hasReturn ? <button type="button" className={actionClass} onClick={() => void signIn()}>{t(hasReturn ? 'pricing.checkout.resume' : 'pricing.checkout.signIn', values)}</button>
                   : <p role="status">{t('pricing.checkout.disabled')}</p>}
           {signInError && <p role="alert">{t('pricing.checkout.signInError')}</p>}
           <footer className="flex flex-wrap gap-x-4 border-t border-line pt-1 text-sm text-ink-accent">
-            <a className={linkClass} href="/refund">{t('pricing.checkout.refundPolicy')}</a>
-            <a className={linkClass} href="/terms">{t('pricing.checkout.terms')}</a>
+            <a className={linkClass} href={'/refund?lang=' + language}>{t('pricing.checkout.refundPolicy')}</a>
+            <a className={linkClass} href={'/terms?lang=' + language}>{t('pricing.checkout.terms')}</a>
+            <a className={linkClass} href={'/privacy?lang=' + language}>{t('pricing.checkout.privacy')}</a>
             <a className={linkClass} href="mailto:support@watheqai.app">{t('pricing.checkout.support')}</a>
           </footer>
         </section>

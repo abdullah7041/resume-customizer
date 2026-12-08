@@ -5,6 +5,10 @@ import LanguageDetector from 'i18next-browser-languagedetector';
 import en from '../locales/en/index';
 import ar from '../locales/ar/index';
 
+const params = new URLSearchParams(window.location.search);
+const checkout = new URLSearchParams(sessionStorage.getItem('watheq:checkoutReturn') || '');
+const requested = params.get('lang') ?? (window.location.pathname === '/' ? checkout.get('lang') : null);
+
 i18n
   .use(LanguageDetector)
   .use(initReactI18next)
@@ -13,6 +17,7 @@ i18n
       en: { translation: en },
       ar: { translation: ar },
     },
+    lng: requested === 'ar' || requested === 'en' ? requested : undefined,
     fallbackLng: 'en',
     supportedLngs: ['en', 'ar'],
     interpolation: {

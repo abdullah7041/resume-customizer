@@ -1,6 +1,7 @@
 {
   "sections": {
     "optimize": {
+      "optionalRescore": "Unverified · Re-score all edits ({{cost}} credits)",
       "failure": { "title": "Optimization failed", "retry": "Retry optimization" },
       "scoreDiff": {
         "title": "Score projection",

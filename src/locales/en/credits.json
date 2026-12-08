@@ -9,9 +9,10 @@
     "refresh": "Refresh credits",
     "transactionTotal": "{{total}} total",
     "connectionInterrupted": "The connection was interrupted while optimization was running. Your credits may have already been used. Please refresh your balance before trying again.",
+    "restored": "We couldn’t complete this action. We restored {{cost}} credits.",
     "confirm": {
       "title": "Confirm Action",
-      "message": "This will use {{cost}} credits.",
+      "message": "{{action}} uses {{cost}} credits. Available balance: {{balance}}.",
       "freeMessage": "Your first re-check for this job is free.",
       "current": "Current balance: {{remaining}} / {{total}}",
       "continue": "Continue ({{cost}} credits)",

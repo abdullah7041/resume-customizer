@@ -1,3 +1,5 @@
+import { formatCredits } from '@/lib/pricing/offer';
+import { FEATURE_COSTS } from '@/types/credits';
 import { getPrivateSessionRevision } from '@/lib/auth/privateSession';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -539,7 +541,7 @@ export function CoverLetterSection({ resumeText, jobDescription, resumeData }: C
                 <Wand2 className="w-5 h-5 group-hover:rotate-12 transition-transform duration-300" />
                 <span>
                   {coverLetter ? t('sections.coverLetter.regenerate', 'Regenerate Cover Letter') : t('sections.coverLetter.generate', 'Generate Cover Letter')}
-                  <span className="ml-2 text-xs opacity-75">(4 {t('common.credits', 'credits')})</span>
+                  <span className="ml-2 text-xs opacity-75">({formatCredits(FEATURE_COSTS.cover_letter, i18n.language)} {t('common.credits', 'credits')})</span>
                 </span>
               </div>
             )}

@@ -312,6 +312,20 @@ describe('AI Integration Functions', () => {
             expect(mockCreditManager.consumeCredits).toHaveBeenCalledWith('user@example.com', 'ai_match');
         });
 
+        it('declines an exhausted free-only check before any paid work', async () => {
+            mockRateLimiter.tryConsumeFreeAllowance.mockResolvedValueOnce(false);
+            const event: Partial<HandlerEvent> = {
+                httpMethod: 'POST', headers: { Authorization: 'Bearer test-token' },
+                body: JSON.stringify({ resumeText: 'optimized resume', jobText: 'job', mode: 'verify',
+                    verifyKind: 'applied_subset', requireFreeVerify: true })
+            };
+            const result = await aiMatchHandler(event as HandlerEvent, createMockContext()) as HandlerResponse;
+            expect(result.statusCode).toBe(409);
+            expect(JSON.parse(result.body).code).toBe('credits/free-check-unavailable');
+            expect(mockGeminiClient.processMatchOnly).not.toHaveBeenCalled();
+            expect(mockCreditManager.consumeCredits).not.toHaveBeenCalled();
+        });
+
         it('skips credit checks entirely when the free applied-subset verify allowance is granted', async () => {
             mockRateLimiter.tryConsumeFreeAllowance.mockResolvedValueOnce(true);
             mockGeminiClient.processMatchOnly.mockResolvedValue({

@@ -15,7 +15,6 @@ export function DirectionProvider({ children }) {
     setDirection(dir);
     document.documentElement.dir = dir;
     document.documentElement.lang = i18n.language;
-    document.querySelector('.sbc-verify-seal')?.setAttribute('data-position', isArabic ? 'bottom-right' : 'bottom-left');
 
     // Update font family for Arabic
     if (isArabic) {

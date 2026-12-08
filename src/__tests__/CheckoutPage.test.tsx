@@ -17,16 +17,16 @@ vi.mock('react-i18next', async () => {
   const { default: en } = await import('@/locales/en/pricing.json');
   return {
     useTranslation: () => ({
-      t: (key: string) => {
+      t: (key: string, values: Record<string, string> = {}) => {
         const part = key.split('.').at(-1) as keyof typeof en.pricing.checkout;
-        return en.pricing.checkout[part] ?? key;
+        return (en.pricing.checkout[part] ?? key).replace(/\{\{(\w+)\}\}/g, (_, name) => values[name]);
       },
       i18n: { language: 'en' },
     }),
   };
 });
 import CheckoutPage from '@/pages/CheckoutPage';
-import { PaymentRequestError } from '@/services/payments';
+import { getPaymentConfig, PaymentRequestError } from '@/services/payments';
 
 const mountWallet = (selector: string) => document.querySelector(selector)?.append(document.createElement('iframe'));
 const paymentId = '00000000-0000-4000-8000-000000000001';
@@ -47,6 +47,11 @@ beforeEach(() => {
 });
 
 describe('customer checkout', () => {
+  it('disables new purchases when the public configuration cannot be loaded', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    await expect(getPaymentConfig()).resolves.toMatchObject({ enabled: false });
+  });
+
   it.each(['/checkout', '/checkout?walletTest=1'])('keeps the hosted option for ordinary customers at %s', async path => {
     window.history.replaceState({}, '', path);
     paymentRequest.mockResolvedValue(false);
@@ -92,7 +97,7 @@ describe('customer checkout', () => {
     expect(createPayment).toHaveBeenCalledExactlyOnceWith('en', 'apple-pay');
 
     act(() => finish({ responseCode: '000' }));
-    expect(await screen.findByText('We’re confirming your payment…')).toBeInTheDocument();
+    expect(await screen.findByText('We’re confirming your payment. This page will update when we have a result.')).toBeInTheDocument();
     expect(screen.queryByText(successMessage)).not.toBeInTheDocument();
     expect(refetch).not.toHaveBeenCalled();
 
@@ -101,7 +106,7 @@ describe('customer checkout', () => {
     render(<CheckoutPage />);
     expect(await screen.findByText(successMessage)).toBeInTheDocument();
     expect(createPayment).toHaveBeenCalledTimes(1);
-    expect(location.search).toBe('?walletTest=1');
+    expect(location.search).toBe('?pack=extra-100&lang=en&walletTest=1');
   });
 
   it('reopens the same unpaid session after refresh', async () => {
@@ -131,7 +136,7 @@ describe('customer checkout', () => {
     readPaymentStatus.mockResolvedValue({ ...pending, noOrder: true, sessionId: paymentId });
     render(<CheckoutPage />);
     await waitFor(() => expect(readPaymentStatus).toHaveBeenCalled());
-    expect(screen.getByText('We’re confirming your payment…')).toBeVisible();
+    expect(screen.getByText('We’re confirming your payment. This page will update when we have a result.')).toBeVisible();
     expect(loadHostedCheckout).not.toHaveBeenCalled();
     expect(loadExpressCheckout).not.toHaveBeenCalled();
   });
@@ -188,7 +193,8 @@ describe('customer checkout', () => {
     expect(refetch).not.toHaveBeenCalled();
   });
 
-  it('refreshes the balance after an authoritative live grant', async () => {
+  it.each([true, false])('reconciles an existing payment when purchases are enabled=%s', async enabled => {
+    config.mockReturnValue({ enabled, priceSar: 29, credits: 100, environment: 'live' });
     window.history.replaceState({}, '', `/checkout?payment=${paymentId}`);
     readPaymentStatus.mockResolvedValue({ ...pending, status: 'succeeded', creditsGranted: true });
     render(<CheckoutPage />);
@@ -213,17 +219,57 @@ describe('customer checkout', () => {
     expect(refetch).not.toHaveBeenCalled();
   });
 
+  it('limits the saved sign-in intent to the selected offer and locale', () => {
+    window.history.replaceState({}, '', '/checkout?lang=en&pack=extra-100&price=1&return=https://example.org');
+    auth.mockReturnValue({ user: null, loading: false, signInWithGoogle: vi.fn().mockResolvedValue('oauth') });
+    render(<CheckoutPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to buy 100 credits' }));
+    expect(sessionStorage.getItem('watheq:checkoutReturn')).toBe('?pack=extra-100&lang=en');
+    expect(screen.getByText(/100 extra credits · Total to pay/)).toBeVisible();
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
+  it('lets a signed-out customer leave a cancelled OAuth return', () => {
+    auth.mockReturnValue({ user: null, loading: false });
+    window.history.replaceState({}, '', '/');
+    sessionStorage.setItem('watheq:checkoutReturn', '?pack=extra-100&lang=en');
+    render(<CheckoutPage />);
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Watheq' }));
+    expect(sessionStorage.getItem('watheq:checkoutReturn')).toBeNull();
+  });
+
+  it('rejects an unknown pack before checkout', () => {
+    window.history.replaceState({}, '', '/checkout?pack=wrong');
+    render(<CheckoutPage />);
+    expect(screen.getByRole('status')).toHaveTextContent('couldn’t find this payment');
+    expect(screen.queryByLabelText('pricing.card.number')).toBeNull();
+  });
+
+  it.each([['failed', 'The payment was declined.'], ['cancelled', 'Payment cancelled.']])(
+    'retains the selected offer on a %s return without granting credits', async (status, message) => {
+      window.history.replaceState({}, '', '/checkout?lang=en&pack=extra-100&payment=' + paymentId);
+      readPaymentStatus.mockResolvedValue({ ...pending, status });
+      render(<CheckoutPage />);
+      expect(await screen.findByText(message)).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByLabelText('pricing.card.number')).toBeVisible();
+      expect(location.search).toBe('?pack=extra-100&lang=en');
+      expect(refetch).not.toHaveBeenCalled();
+      expect(createPayment).not.toHaveBeenCalled();
+    }
+  );
+
   it('requires sign-in to create a new checkout', () => {
     auth.mockReturnValue({ user: null, loading: false });
     render(<CheckoutPage />);
-    expect(screen.getByRole('button', { name: 'Sign in to pay' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in to buy 100 credits' })).toBeInTheDocument();
     expect(createPayment).not.toHaveBeenCalled();
   });
 
   it('prevents new checkout creation while disabled', async () => {
     config.mockReturnValue({ enabled: false, environment: 'sandbox' });
     render(<CheckoutPage />);
-    expect(await screen.findByText('Checkout is currently unavailable.')).toBeInTheDocument();
+    expect(await screen.findByText('Credit purchases are currently unavailable.')).toBeInTheDocument();
     expect(loadExpressCheckout).not.toHaveBeenCalled();
     expect(createPayment).not.toHaveBeenCalled();
   });

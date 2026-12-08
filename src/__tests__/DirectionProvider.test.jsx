@@ -46,7 +46,7 @@ describe('DirectionProvider', () => {
     await waitFor(() => {
       expect(document.documentElement).toHaveAttribute('dir', 'ltr');
       expect(document.documentElement).toHaveAttribute('lang', 'en');
-      expect(document.querySelector('.sbc-verify-seal')).toHaveAttribute('data-position', 'bottom-left');
+      expect(document.querySelector('.sbc-verify-seal')).not.toHaveAttribute('data-position');
     });
     expect(document.documentElement.style.getPropertyValue('--font-family')).toContain('Inter');
   });
@@ -63,7 +63,7 @@ describe('DirectionProvider', () => {
     await waitFor(() => {
       expect(document.documentElement).toHaveAttribute('dir', 'rtl');
       expect(document.documentElement).toHaveAttribute('lang', 'ar');
-      expect(document.querySelector('.sbc-verify-seal')).toHaveAttribute('data-position', 'bottom-right');
+      expect(document.querySelector('.sbc-verify-seal')).not.toHaveAttribute('data-position');
     });
     expect(document.documentElement.style.getPropertyValue('--font-family')).toContain('Arabic');
   });

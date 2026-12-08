@@ -1,3 +1,4 @@
+import { checkoutUrl, offerValues } from '@/lib/pricing/offer';
 /**
  * CreditUsageModal Component
  *
@@ -229,7 +230,7 @@ export function CreditUsageModal({ isOpen, onClose, viewMode = 'full' }: CreditU
                       </span>
                     </p>
                   </div>
-                  {paymentConfig?.enabled && <a href="/checkout" className="inline-flex min-h-11 items-center rounded-lg bg-emerald-700 px-3 text-sm font-semibold text-white">{t('pricing.pack.cta')}</a>}
+                  {paymentConfig?.enabled && <a href={checkoutUrl(i18n.language)} className="inline-flex min-h-11 items-center rounded-lg bg-emerald-700 px-3 text-sm font-semibold text-white">{t('pricing.pack.cta', offerValues(i18n.language))}</a>}
                 </div>
 
                 {/* Earned credits */}

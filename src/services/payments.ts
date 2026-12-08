@@ -1,3 +1,4 @@
+import { PACK_PRICE_SAR, PACK_CREDITS } from '@/lib/pricing/offer';
 import { z } from 'zod';
 import { supabase } from '@/services/supabase';
 import type { PaymentCheckout, PaymentConfig, PaymentStatus } from '@/types/payments';
@@ -5,7 +6,7 @@ import type { PaymentCheckout, PaymentConfig, PaymentStatus } from '@/types/paym
 const endpoint = '/.netlify/functions/payment-checkout';
 export const geideaGuid = z.string().regex(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i);
 const environment = z.enum(['sandbox', 'live']);
-const configSchema = z.object({ enabled: z.boolean(), priceSar: z.literal(29), credits: z.literal(100), environment });
+const configSchema = z.object({ enabled: z.boolean(), priceSar: z.literal(PACK_PRICE_SAR), credits: z.literal(PACK_CREDITS), environment });
 const checkoutSchema = z.object({
   paymentId: z.uuid(),
   environment,
@@ -32,7 +33,7 @@ export function getPaymentConfig(): Promise<PaymentConfig> {
       if (!response.ok) throw new Error('Checkout unavailable');
       return configSchema.parse(await response.json());
     } catch {
-      return { enabled: false, priceSar: 29, credits: 100, environment: 'sandbox' };
+      return { enabled: false, priceSar: PACK_PRICE_SAR, credits: PACK_CREDITS, environment: 'sandbox' };
     }
   })();
   return configRequest;

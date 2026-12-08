@@ -1,3 +1,4 @@
+import { formatCredits } from '@/lib/pricing/offer';
 import { getPrivateSessionRevision } from '@/lib/auth/privateSession';
 import { privateStorage } from '@/lib/auth/privateSession';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
@@ -671,12 +672,14 @@ export function OptimizeSection({
         rubricVersion: 'match-v1' });
       if (!isCurrent()) return;
 
-      const result = await analyzeResumeWithAI(optimizedText, jobDescription, i18n.language, {
+      const cached = getCachedAssessment(context);
+      const result = cached ?? await analyzeResumeWithAI(optimizedText, jobDescription, i18n.language, {
         mode: 'verify',
         ...(options?.freePreview ? { freePreview: true } : {}),
       });
       if (!isCurrent()) return;
 
+      if (!cached && !options?.freePreview) void refetchCredits();
       const verifiedResultScore = finiteScore(result?.score);
       if (verifiedResultScore !== null) {
         if (verifiedResultScore < beforeScore - 25) {
@@ -699,31 +702,31 @@ export function OptimizeSection({
           },
         });
         // Cache this score only for the exact optimized-text assessment.
-        useResumeStore.getState().setCachedAssessment(context, {
+        if (!cached) useResumeStore.getState().setCachedAssessment(context, {
           score: verifiedResultScore,
-          matchedKeywords: result.topHits || [],
+          matchedKeywords: ('topHits' in result && result.topHits) || [],
           missingKeywords: result.missingKeywords || [],
         });
       }
     } catch {
       if (!isCurrent()) return;
-      // Auto-verify is non-fatal - optimization still succeeds
-      console.warn('[OptimizeSection] Auto-verify failed (non-fatal)');
+      // Optional verification is non-fatal - optimization still succeeds
+      console.warn('[OptimizeSection] Optional verification failed (non-fatal)');
       setVerifyAnomaly({ kind: 'error', rawScore: null, textLength: 0 });
     } finally {
-      if (isCurrent()) setIsAutoVerifying(false);
+      if (mounted.current && fullVerifyRequest.current === requestId) setIsAutoVerifying(false);
     }
   };
 
   const retryVerifyOptimizedResume = async () => {
     if (verifyRetryUsed) return;
     setVerifyRetryUsed(true);
-    await verifyOptimizedResume(jobDescription, resultsSummaryData.beforeScore);
+    await verifyOptimizedResume(jobDescription, resultsSummaryData.beforeScore, { freePreview: isGuestMode });
   };
 
   // Cache checks are safe to run automatically. A cache miss only reaches the
   // billed verify endpoint after the user confirms the re-score action.
-  const resolveAppliedSubsetScore = async (signature: string, allowNetwork: boolean) => {
+  const resolveAppliedSubsetScore = async (signature: string, allowNetwork: boolean, requireFreeVerify = false) => {
     const storeState = useResumeStore.getState();
     if (storeState.optimizationMetrics.verifiedApplied?.appliedSignature === signature) return;
     if (appliedVerifyInFlightRef.current?.signature === signature) return;
@@ -747,6 +750,7 @@ export function OptimizeSection({
         setCachedAssessment: storeState.setCachedAssessment,
         isCurrent,
         allowNetwork,
+        requireFreeVerify,
       });
       if (!isCurrent()) return;
 
@@ -766,6 +770,10 @@ export function OptimizeSection({
           },
         });
         setAppliedVerifyState('idle');
+      } else if (outcome.status === 'requires_payment') {
+        setAppliedVerifyState('ready');
+        setAppliedVerifyIsFree(false);
+        setShowAppliedVerifyConfirm(true);
       } else if (outcome.status !== 'outdated') {
         setAppliedVerifyState(outcome.status);
       }
@@ -844,7 +852,7 @@ export function OptimizeSection({
     if (!assessmentCurrent) return;
     setShowAppliedVerifyConfirm(false);
     setAppliedVerifyState('pending');
-    await resolveAppliedSubsetScore(liveAppliedSignature, true);
+    await resolveAppliedSubsetScore(liveAppliedSignature, true, appliedVerifyIsFree);
     void refetchCredits();
   };
 
@@ -871,7 +879,6 @@ export function OptimizeSection({
 
       setVerifyAnomaly(null);
       setVerifyRetryUsed(false);
-      setOptimizationMetrics({ verifiedPotential: null, verifiedApplied: null });
 
       if (options?.freePreview) markFreePreviewUsed();
 
@@ -880,13 +887,6 @@ export function OptimizeSection({
           attempt: getFreeOptimizeRunCount(),
           appliedCount: 0,
         });
-      }
-      if (jobDescription.trim()) {
-        const state = useResumeStore.getState();
-        const beforeScore = state.baselineMatchScore
-          ?? state.optimizationMetrics.beforeScore
-          ?? resultsSummaryData.beforeScore;
-        await verifyOptimizedResume(jobDescription, beforeScore, options);
       }
       return result;
     }
@@ -1302,7 +1302,7 @@ export function OptimizeSection({
                               shown to them. Hiding it whenever a localStorage counter
                               was under three told paying users the run was free. */}
                           {(!isGuestMode || !hasFreePreviewRun()) && (
-                            <span className="ml-2 text-xs opacity-75">(5 {t('common.credits', 'credits')})</span>
+                            <span className="ml-2 text-xs opacity-75">({formatCredits(FEATURE_COSTS.optimize, i18n.language)} {t('common.credits', 'credits')})</span>
                           )}
                         </>
                       )
@@ -1348,7 +1348,11 @@ export function OptimizeSection({
           onToggleExpanded={() => setScoreHeaderExpanded((value) => !value)}
           onToggleCategory={toggleScoreCategory}
           onRetryVerify={retryVerifyOptimizedResume}
-          onRerun={() => void handleGenerateActual()}
+          onVerify={assessmentCurrent && jobDescription.trim() && originalResume ? () =>
+            void verifyOptimizedResume(jobDescription, resultsSummaryData.beforeScore, { freePreview: isGuestMode })
+            : undefined}
+          verifyCost={isGuestMode ? 0 : FEATURE_COSTS.ai_match}
+          onRerun={handleGenerate}
           onContinue={handleContinue}
           onReviewMatchGaps={handleReviewMatchGaps}
         />

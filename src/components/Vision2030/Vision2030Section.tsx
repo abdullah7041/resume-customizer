@@ -1,3 +1,4 @@
+import { FEATURE_COSTS } from '@/types/credits';
 import { getPrivateSessionRevision } from '@/lib/auth/privateSession';
 import { privateStorage } from '@/lib/auth/privateSession';
 /**
@@ -195,11 +196,23 @@ export function Vision2030Section({ resumeText, onToast }: Vision2030SectionProp
     } catch (error: unknown) {
       if (!isCurrent()) return;
       console.error('[Vision2030Section] Analysis failed:', error);
+      if (error instanceof Error && 'code' in error && error.code === 'credits/restored'
+        && 'restoredCredits' in error && error.restoredCredits === FEATURE_COSTS.vision2030) {
+        onToast?.({
+          type: 'danger',
+          title: t('vision2030.section.failed'),
+          description: t('credits.restored', { cost: FEATURE_COSTS.vision2030.toLocaleString(isArabic ? 'ar-SA-u-nu-arab' : 'en') }),
+        });
+        void refreshCredits();
+        return;
+      }
 
       onToast?.({
         type: 'danger',
         title: t('vision2030.section.failed', 'Analysis Failed'),
-        description: (error instanceof Error ? error.message : '') || t('vision2030.section.failedDesc', 'Failed to analyze Vision 2030 alignment. Please try again.'),
+        description: error instanceof Error && 'code' in error && error.code === 'credits/insufficient'
+          ? t('credits.confirm.insufficient', { required: FEATURE_COSTS.vision2030, available: _credits?.remaining ?? 0 })
+          : (error instanceof Error ? error.message : '') || t('vision2030.section.failedDesc', 'Failed to analyze Vision 2030 alignment. Please try again.'),
       });
     } finally {
       if (revision === getPrivateSessionRevision()) {
@@ -208,7 +221,7 @@ export function Vision2030Section({ resumeText, onToast }: Vision2030SectionProp
         catch { /* Preserve the current owner's state if storage is unavailable. */ }
       }
     }
-  }, [resumeText, isArabic, onToast, t, refreshCredits]);
+  }, [resumeText, isArabic, onToast, t, refreshCredits, _credits?.remaining]);
 
   // Empty state when no resume uploaded
   if (!resumeText) {
@@ -351,7 +364,7 @@ export function Vision2030Section({ resumeText, onToast }: Vision2030SectionProp
               className="flex-1"
             >
               <Sparkles className="w-4 h-4 me-2" />
-              {t('vision2030.section.reanalyze', 'Re-analyze (2 credits)')}
+              {t('vision2030.section.reanalyze', { cost: FEATURE_COSTS.vision2030.toLocaleString(isArabic ? 'ar-SA-u-nu-arab' : 'en'), defaultValue: 'Re-analyze ({{cost}} credits)' })}
             </GlassButton>
           </div>
         </GlassCard>
@@ -411,7 +424,7 @@ export function Vision2030Section({ resumeText, onToast }: Vision2030SectionProp
             className="flex-1 justify-center"
           >
             <Sparkles className="w-4 h-4 me-2" />
-            {t('vision2030.section.analyze', 'Analyze Resume (2 credits)')}
+            {t('vision2030.section.analyze', { cost: FEATURE_COSTS.vision2030.toLocaleString(isArabic ? 'ar-SA-u-nu-arab' : 'en'), defaultValue: 'Analyze Resume ({{cost}} credits)' })}
           </GlassButton>
           <GlassButton
             variant="secondary"

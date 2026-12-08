@@ -1,3 +1,4 @@
+import { isPurchaseEnabled } from '../../src/lib/pricing/offer.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Handler } from '@netlify/functions';
 import { z } from 'zod';
@@ -22,7 +23,7 @@ const schema = z.discriminatedUnion('action', [
 const baseHandler: Handler = async (event) => {
   try {
     if (event.httpMethod === 'GET') return { statusCode: 200, headers, body: JSON.stringify({
-      enabled: process.env.GEIDEA_PAYMENTS_ENABLED === 'true', priceSar: GEIDEA_PACK_PRICE_SAR,
+      enabled: isPurchaseEnabled(process.env.GEIDEA_PAYMENTS_ENABLED, process.env.GEIDEA_ENVIRONMENT), priceSar: GEIDEA_PACK_PRICE_SAR,
       credits: GEIDEA_PACK_CREDITS, environment: getPaymentEnvironment(),
     }) };
     if (event.httpMethod !== 'POST') throw new GeideaError(405, 'payment/method-not-allowed', 'Method not allowed');
@@ -95,7 +96,7 @@ const baseHandler: Handler = async (event) => {
         remainingCredits: payment.remaining_credits, refundedMinor: payment.refunded_minor,
         ...(noOrder ? { noOrder, sessionId: payment.session_id, expired: Date.now() - Date.parse(payment.updated_at) >= 16 * 60 * 1000 } : {}) }) };
     }
-    if (process.env.GEIDEA_PAYMENTS_ENABLED !== 'true') throw new GeideaError(503, 'payment/disabled', 'Checkout is currently unavailable');
+    if (!isPurchaseEnabled(process.env.GEIDEA_PAYMENTS_ENABLED, process.env.GEIDEA_ENVIRONMENT)) throw new GeideaError(503, 'payment/disabled', 'Checkout is currently unavailable');
     const environment = getPaymentEnvironment();
     const config = getGeideaConfig();
     await getUserCredits(user.email, { emailVerified: true, ipAddress: getClientIP(event) });

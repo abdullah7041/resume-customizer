@@ -527,7 +527,7 @@ describe('OptimizeSection', () => {
             expect(button).not.toBeDisabled();
         });
 
-        it('auto-verifies after a parent-provided optimize handler writes new cards', async () => {
+        it('does not initiate another match after tailoring', async () => {
             mockStoreState.originalResume = {
                 basics: {
                     name: 'Test User',
@@ -570,13 +570,23 @@ describe('OptimizeSection', () => {
 
             await waitFor(() => {
                 expect(onOptimize).toHaveBeenCalledWith('auto', { freePreview: true });
-                expect(mockAnalyzeResumeWithAI).toHaveBeenCalledWith(
-                    expect.any(String),
-                    'Backend engineer role',
-                    'en',
-                    expect.objectContaining({ mode: 'verify' })
-                );
+                expect(mockAnalyzeResumeWithAI).not.toHaveBeenCalled();
             }, { timeout: 3000 });
+        });
+
+        it('finishes signed-in tailoring without another billed match', async () => {
+            mockStoreState.originalResume = { basics: { name: 'Test User' } };
+            const onOptimize = vi.fn(async () => {
+                mockSetOptimizations([sampleOptimization]);
+                return { cards: [sampleOptimization] };
+            });
+            const view = renderWithProviders(<OptimizeSection onOptimize={onOptimize} />);
+            fireEvent.click(screen.getByRole('button', { name: /optimize resume/i }));
+            fireEvent.click(screen.getByRole('button', { name: 'credits.confirm.continue' }));
+            await waitFor(() => expect(onOptimize).toHaveBeenCalledOnce());
+            view.rerender(<DirectionProvider><OptimizeSection onOptimize={onOptimize} /></DirectionProvider>);
+            expect(screen.getByRole('button', { name: /Unverified · Re-score all edits .2 credits/i })).toBeVisible();
+            expect(mockAnalyzeResumeWithAI).not.toHaveBeenCalled();
         });
 
         it('does not consume a free preview when the parent pauses optimization', async () => {
@@ -1355,7 +1365,7 @@ describe('Optimization Card Types', () => {
         };
     });
 
-    describe('Auto-verified optimized score', () => {
+    describe('Optional optimized score verification', () => {
         it('keeps prior cards inspectable without showing their score for a changed assessment', () => {
             mockStoreState.optimizations = [{ ...sampleOptimization, applied: true }];
             mockStoreState.optimizationMetrics = { ...mockStoreState.optimizationMetrics,
@@ -1440,7 +1450,7 @@ describe('Optimization Card Types', () => {
             expect(screen.getAllByText('-').length).toBeGreaterThan(0);
         });
 
-        it('passes verify mode when auto-verifying the optimized resume', async () => {
+        it('passes verify mode only after the optional re-score is requested', async () => {
             // Verification now merges the REAL store resume (pure simulation), so the
             // fixture needs enough content for the merged text to pass the length guard.
             mockStoreState.originalResume = {
@@ -1496,6 +1506,7 @@ describe('Optimization Card Types', () => {
 
             renderWithProviders(<OptimizeSection isGuestMode onOptimize={parentOptimizeHandler} />);
             fireEvent.click(screen.getByRole('button', { name: /optimize/i }));
+            fireEvent.click(await screen.findByRole('button', { name: /re-score all edits/i }));
 
             // Verification includes dynamic imports plus resume merge/format work;
             // under full-suite transform load it can exceed waitFor's 1s default.
@@ -1565,6 +1576,7 @@ describe('Optimization Card Types', () => {
 
             renderWithProviders(<OptimizeSection isGuestMode onOptimize={parentOptimizeHandler} />);
             fireEvent.click(screen.getByRole('button', { name: /optimize/i }));
+            fireEvent.click(await screen.findByRole('button', { name: /re-score all edits/i }));
 
             await waitFor(() => {
                 expect(mockAnalyzeResumeWithAI).toHaveBeenCalled();
@@ -1584,7 +1596,7 @@ describe('Optimization Card Types', () => {
             expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
         });
 
-        it('skips auto-verify when formatted optimized text is too short', async () => {
+        it('skips requested verification when formatted optimized text is too short', async () => {
             const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
             mockStoreState.originalResume = { basics: { name: 'Test User', summary: 'Original summary' }, work: [], education: [], skills: [] };
             mockStoreState.parsedResumeText = 'Original resume text with enough characters that a tiny optimized output should be rejected before verification '.repeat(3);
@@ -1617,6 +1629,7 @@ describe('Optimization Card Types', () => {
 
             renderWithProviders(<OptimizeSection isGuestMode onOptimize={parentOptimizeHandler} />);
             fireEvent.click(screen.getByRole('button', { name: /optimize/i }));
+            fireEvent.click(await screen.findByRole('button', { name: /re-score all edits/i }));
 
             await waitFor(() => {
                 expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('[OptimizeSection] verify skipped: optimized text too short'));

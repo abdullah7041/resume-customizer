@@ -1,3 +1,6 @@
+import { usePaymentConfig } from '@/hooks/usePaymentConfig';
+import { Comparison } from '@/lib/pricing/Comparison';
+import { offerValues } from '@/lib/pricing/offer';
 import { useEffect, useId, useState, type ReactNode, type SyntheticEvent } from "react";
 import { ArrowRight, Check, Moon, Sun } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -6,7 +9,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { getSkylineUrls, SKYLINE_FALLBACK_URL } from "@/lib/assets";
 import { analytics } from "@/services/analytics";
 import type { GetStartedSource } from "@/types/analytics";
-import { CreditPack } from "@/components/Credits/CreditPack";
+
 import WhatsAppSupportLink from "@/components/Layout/WhatsAppSupportLink";
 import { SignInDialog } from "@/components/ui/SignInDialog";
 
@@ -392,43 +395,22 @@ function ComparisonSection({ t }: { t: TranslationApi["t"] }) {
   );
 }
 
-function PricingSection({ t, onGetStarted }: { t: TranslationApi["t"]; onGetStarted: () => void }) {
-  const freeFeatures = translatedArray<TextItem>(t, "landing.majlis.freeFeatures", []);
-
+function PricingSection() {
+  const { t, i18n } = useTranslation();
+  const config = usePaymentConfig();
   return (
     <section id="mj2-pricing" className="majlis-section" aria-labelledby="majlis-pricing-title">
-      <div className="majlis-container">
-        <SectionHeader index="05" id="majlis-pricing-title" title={localizedText(t, "landing.majlis.s5Title", "Start free. Everything you need to apply.")} />
-        <div className="majlis-pricing-grid">
-          <article className="majlis-price-card majlis-price-card-free">
-            <div className="majlis-price-head">
-              <h3>{localizedText(t, "landing.majlis.free", "Free")}</h3>
-              <span>{localizedText(t, "landing.majlis.liveNow", "Live now")}</span>
-            </div>
-            <p className="majlis-price">
-              <Numeral>{localizedText(t, "landing.majlis.freePrice", "0 SAR")}</Numeral>
-              <span>{localizedText(t, "landing.majlis.forever", "/ forever")}</span>
-            </p>
-            {freeFeatures.map((feature) => (
-              <div key={feature.text} className="majlis-check-row">
-                <span>{feature.text}</span>
-                <Check aria-hidden="true" />
-              </div>
-            ))}
-            <PrimaryButton onClick={onGetStarted}>{localizedText(t, "landing.majlis.navCta", "Check my match")}</PrimaryButton>
-          </article>
-
-          <article className="majlis-price-card majlis-price-card-pro">
-            <CreditPack />
-          </article>
-        </div>
+      <div className="pricing-sheet">
+        <Comparison language={i18n.language.startsWith('ar') ? 'ar' : 'en'} enabled={config?.enabled === true} t={t} />
       </div>
     </section>
   );
 }
 
 function FaqSection({ t }: { t: TranslationApi["t"] }) {
-  const faqs = translatedArray<FaqItem>(t, "landing.majlis.faqs", []);
+  const { i18n } = useTranslation();
+  const items = t('landing.majlis.faqs', { returnObjects: true, ...offerValues(i18n.language) });
+  const faqs = Array.isArray(items) ? items as FaqItem[] : [];
   return (
     <section id="mj2-faq" className="majlis-section" aria-labelledby="majlis-faq-title">
       <div className="majlis-container majlis-faq-grid">
@@ -473,6 +455,9 @@ function FinalCta({ t, onGetStarted }: { t: TranslationApi["t"]; onGetStarted: (
 }
 
 export default function LandingPage({ onGetStarted, showSignIn, initialSection }: LandingPageProps) {
+  if (!initialSection && /^#mj2-(pricing|demo)$/.test(window.location.hash)) {
+    initialSection = window.location.hash.slice(1);
+  }
   const { t, i18n } = useTranslation();
   const [theme, toggleTheme] = useTheme() as readonly [ThemeMode, () => void];
   const isArabic = i18n.language === "ar";
@@ -571,7 +556,7 @@ export default function LandingPage({ onGetStarted, showSignIn, initialSection }
       <WhySection t={t} />
       <FeatureSections t={t} />
       <ComparisonSection t={t} />
-      <PricingSection t={t} onGetStarted={() => handleCta("walkthrough")} />
+      <PricingSection />
       <FaqSection t={t} />
       <FinalCta t={t} onGetStarted={() => handleCta("final_cta")} />
 

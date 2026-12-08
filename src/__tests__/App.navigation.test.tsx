@@ -63,7 +63,7 @@ vi.mock('react-i18next', () => ({
         'footer.links.privacy': 'Privacy Policy',
         'footer.links.contact': 'Contact Us',
       };
-      return translations[key] ?? fallback ?? key;
+      return translations[key] ?? (typeof fallback === 'string' ? fallback : key);
     },
     i18n: { language: 'en', dir: () => 'ltr' },
   }),
@@ -78,8 +78,9 @@ vi.mock('../components/Layout/Header', () => ({
 
 // App calls useAuth() at the top; without a provider it throws. Mirror the mock the
 // other App-rendering tests use (App.onboarding, MainContent).
+const account = vi.hoisted(() => ({ signedIn: false }));
 vi.mock('../hooks/useAuth', () => ({
-  useAuth: () => ({ user: null, loading: false, signInWithGoogle: vi.fn() }),
+  useAuth: () => ({ user: account.signedIn ? { id: "member" } : null, loading: false, signInWithGoogle: vi.fn() }),
 }));
 
 vi.mock('../components/Layout/MainContent', () => ({
@@ -161,6 +162,7 @@ const setPath = (path: string) => {
 
 describe('App compliance navigation', () => {
   beforeEach(() => {
+    account.signedIn = false;
     setPath('/');
     headerProps.calls.length = 0;
     window.localStorage.clear();
@@ -168,6 +170,30 @@ describe('App compliance navigation', () => {
     // Returning user: skip the first-run onboarding gate so the workspace renders.
     window.localStorage.setItem('watheq:onboarded', 'true');
     window.localStorage.setItem('watheq:guestMode', 'true');
+  });
+
+  it.each([false, true])('opens direct landing anchors with signedIn=%s', async signedIn => {
+    account.signedIn = signedIn;
+    for (const id of ['mj2-demo', 'mj2-pricing']) {
+      setPath('/?lang=en#' + id);
+      const view = render(<App />);
+      expect(await screen.findByText('Landing section: ' + id)).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: /return to workspace/i }));
+      expect(await screen.findByText('Workspace')).toBeVisible();
+      expect(location.hash).toBe('');
+      view.unmount();
+    }
+  });
+
+  it('keeps the upload journey open after the start parameter is consumed', () => {
+    account.signedIn = true;
+    localStorage.clear();
+    setPath('/?start=match&lang=en');
+    const view = render(<App />);
+    expect(screen.getByText('Workspace')).toBeVisible();
+    window.history.replaceState({}, '', '/?lang=en');
+    view.rerender(<App />);
+    expect(screen.getByText('Workspace')).toBeVisible();
   });
 
   it('resumes checkout after OAuth returns to the configured root URL', async () => {

@@ -22,7 +22,9 @@ describe('RefundPolicy', () => {
     render(<RefundPolicy />);
 
     expect(screen.getByText(/Last Updated:/)).toHaveTextContent('Last Updated: August 15, 2026');
-    expect(screen.getByText(/beta does not currently offer paid checkout/i)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Credit purchases are currently unavailable.');
+    expect(screen.queryByText(/beta|monthly subscription/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/full refund within 7 days/i)).toBeInTheDocument();
     expect(screen.queryByText(/within 3 business days/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/within 1 business day/i)).not.toBeInTheDocument();
   });

@@ -29,18 +29,13 @@ export function RefundPolicy() {
             {t('refund.sections.intro.title', 'Introduction')}
           </h2>
           <p className="text-[color:var(--ink-muted)] leading-relaxed">
-            {paymentConfig?.enabled ? t('pricing.pack.refundIntro', 'This policy explains refunds for Watheq one-time credit packs. Your statutory rights remain unchanged.') : t('refund.sections.intro.content', "This policy explains when payments for Watheq's paid plans and credit packs are refundable. It follows the Saudi E-Commerce Law and its Implementing Regulations, and nothing in it limits your statutory rights.")}
+            {t('pricing.pack.refundIntro', 'This policy explains refunds for Watheq one-time credit packs. Your statutory rights remain unchanged.')}
           </p>
         </section>
 
-        {!paymentConfig?.enabled && <section className="mb-8 rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-4">
-          <h2 className="text-xl font-semibold text-[color:var(--ink)] mb-2">
-            {t('refund.sections.beta.title', 'Current Beta Status')}
-          </h2>
-          <p className="text-[color:var(--ink-muted)] leading-relaxed">
-            {t('refund.sections.beta.content', 'Watheq beta does not currently offer paid checkout. This policy will apply when paid plans launch and will be reviewed before checkout is enabled.')}
-          </p>
-        </section>}
+        {paymentConfig?.enabled === false && (
+          <p role="status" className="mb-8">{t('pricing.checkout.disabled', 'Credit purchases are currently unavailable.')}</p>
+        )}
 
         {/* Credit Packs */}
         <section className="mb-8">
@@ -51,17 +46,6 @@ export function RefundPolicy() {
             {t('refund.sections.packs.content', 'You can get a full refund within 7 days of purchase if you have not used any credits from the pack. Once a credit is used, the pack counts as a delivered digital service and is no longer refundable, except where the service failed or was defective (see below).')}
           </p>
         </section>
-
-        {/* Monthly Subscription */}
-        {!paymentConfig?.enabled && <section className="mb-8">
-          <h2 className="text-xl font-semibold text-[color:var(--ink)] mb-4">
-            {t('refund.sections.subscription.title', 'Monthly Subscription')}
-          </h2>
-          <ul className="list-disc list-inside text-[color:var(--ink-muted)] space-y-2">
-            <li>{t('refund.sections.subscription.cancel', 'Cancel anytime. You keep your access and remaining credits until the end of the paid period, and you will not be charged again.')}</li>
-            <li>{t('refund.sections.subscription.statutory', 'If you have not used the service, you can get a full refund within 7 days of starting any new subscription.')}</li>
-          </ul>
-        </section>}
 
         {/* Failed or Undelivered Service */}
         <section className="mb-8">

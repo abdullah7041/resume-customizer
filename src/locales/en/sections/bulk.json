@@ -1,6 +1,7 @@
 {
   "sections": {
     "bulk": {
+      "creditCost": "{{cost}} credits per resume analysis",
       "title": "Bulk Resume Analysis",
       "subtitle": "Compare multiple versions side-by-side",
       "uploadTitle": "Upload Resume Files",
