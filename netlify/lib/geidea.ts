@@ -3,8 +3,8 @@ import { z } from 'zod';
 
 const API_ORIGIN = 'https://api.ksamerchant.geidea.net';
 export const GEIDEA_TEST_AMOUNT = 1;
-export const GEIDEA_PACK_PRICE_SAR = 29;
-export const GEIDEA_PACK_CREDITS = 100;
+import { PACK_PRICE_SAR as GEIDEA_PACK_PRICE_SAR, PACK_CREDITS as GEIDEA_PACK_CREDITS } from '../../src/lib/pricing/offer.js';
+export { GEIDEA_PACK_PRICE_SAR, GEIDEA_PACK_CREDITS };
 export const geideaGuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 export type PaymentEnvironment = 'sandbox' | 'live';
 export function getPaymentEnvironment(): PaymentEnvironment {

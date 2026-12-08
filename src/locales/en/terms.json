@@ -9,7 +9,7 @@
       },
       "beta": {
         "title": "Beta Service and Availability",
-        "content": "Watheq is currently a beta service. Features may change, be interrupted, or be withdrawn while we test and improve the product. Paid checkout is not currently available. Any paid plan will be governed by the terms and refund policy presented before purchase."
+        "content": "Watheq is a beta service. Features may change, be interrupted, or be withdrawn while we test and improve the product. Current purchase availability is shown on the pricing and checkout pages."
       },
       "eligibility": {
         "title": "Eligibility",
@@ -39,7 +39,7 @@
       },
       "payments": {
         "title": "Payments, Credits, and Refunds",
-        "content": "Paid checkout is not available during the current beta. If paid plans or credit packs launch, prices, taxes, renewal terms, included credits, and applicable refund rights will be shown before purchase and governed by the Refund Policy."
+        "content": "When available, additional credits are sold for a one-time payment. Purchased credits do not expire or renew automatically. The pack size and total price are shown before purchase. Refunds are subject to the Refund Policy and applicable rights."
       },
       "ip": {
         "title": "Content and Intellectual Property",

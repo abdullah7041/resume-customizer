@@ -1,7 +1,9 @@
+import type { PACK_PRICE_SAR, PACK_CREDITS } from '@/lib/pricing/offer';
+
 export interface PaymentConfig {
   enabled: boolean;
-  priceSar: 29;
-  credits: 100;
+  priceSar: typeof PACK_PRICE_SAR;
+  credits: typeof PACK_CREDITS;
   environment: 'sandbox' | 'live';
 }
 

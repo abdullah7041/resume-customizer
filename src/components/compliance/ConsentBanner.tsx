@@ -6,7 +6,7 @@ import { cn } from '../../lib/utils/cn';
 import { useConsentStore } from '../../lib/stores/consentStore';
 import { analytics } from '../../services/analytics';
 
-export function ConsentBanner() {
+export function ConsentBanner({ inline = false }: { inline?: boolean }) {
   const { t } = useTranslation();
   const [isVisible, setIsVisible] = useState(false);
   const { hasConsented, acceptAll, rejectAll } = useConsentStore();
@@ -25,10 +25,9 @@ export function ConsentBanner() {
   return (
     <div
       className={cn(
-        'fixed z-50 transition-[translate,opacity] duration-500 ease-out',
+        inline ? 'relative mx-auto my-4' : 'fixed bottom-4 end-4 z-50 sm:bottom-6 sm:end-6',
+        'transition-[translate,opacity] duration-500 ease-out',
         isVisible ? 'translate-y-0 opacity-100' : 'translate-y-12 opacity-0 pointer-events-none',
-        'bottom-4 sm:bottom-6',
-        'end-4 sm:end-6',
         'w-[calc(100vw-32px)] sm:w-[380px]'
       )}
     >

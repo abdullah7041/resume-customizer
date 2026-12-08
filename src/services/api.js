@@ -166,9 +166,8 @@ async function retryWithBackoff(fn, maxRetries = 3, baseDelay = 1000) {
     try {
       return await fn();
     } catch (error) {
-      if (error?.cancelled) throw error;
+      if (error?.cancelled || error?.name === 'AbortError' || error?.retryable === false || error?.code === 'credits/restored') throw error;
       lastError = error;
-      if (error.cancelled || error.name === 'AbortError') throw error;
 
       // Don't retry on 4xx errors EXCEPT 429 (rate limit)
       // 401, 403, 404, 400 are client errors and should not be retried
@@ -249,8 +248,13 @@ const handleResponse = async (response) => {
     // Preserve quota metadata from error response
     const error = new Error(data.error || "Request failed");
     error.status = response.status;
+    if (data.retryable === false) error.retryable = false;
     if (data.code) {
       error.code = data.code;
+    }
+
+    if (data.code === 'credits/restored' && Number.isSafeInteger(data.restoredCredits)) {
+      error.restoredCredits = data.restoredCredits;
     }
 
     if (data.quotaExceeded) {
@@ -493,7 +497,7 @@ export const analyzeResumeWithAI = async (resumeText, jobDescription, language =
       const freePreview = !!options.freePreview;
       const mode = options.mode === 'verify' ? 'verify' : undefined;
       // Distinguishes the user-initiated applied-subset re-check (eligible for
-      // the one-shot free allowance) from the automatic post-optimize verify
+      // the one-shot free allowance) from the optional full-set verification
       // (always billed normally) — both send mode:'verify' but only the
       // former should ever consume the free grant.
       const verifyKind = options.verifyKind === 'applied_subset' ? 'applied_subset' : undefined;
@@ -1091,7 +1095,7 @@ export const analyzeVision2030 = async (resumeText, language = 'en', jobDescript
 
       // Handle insufficient credits error
       if (error.message?.includes('Insufficient credits')) {
-        throw new Error('You need 2 credits to analyze Vision 2030 alignment. Please purchase more credits.');
+        error.code = 'credits/insufficient';
       }
 
       throw error;

@@ -1215,12 +1215,22 @@ export default function MainContent() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    if (new URLSearchParams(window.location.search).get('start') === 'match') {
+      if (loading) return;
+      if (!user) enterGuestMode();
+      privateStorage.setItem(TAB_STORAGE_KEY, 'resume');
+      setActiveTab('resume');
+      const url = new URL(window.location.href);
+      url.searchParams.delete('start');
+      window.history.replaceState(window.history.state, '', url);
+      return;
+    }
     const storedTab = privateStorage.getItem(TAB_STORAGE_KEY);
     if (storedTab && tabs.some((tab) => tab.value === storedTab)) {
       setActiveTab(storedTab);
     }
 
-  }, [tabs]);
+  }, [tabs, enterGuestMode, loading, user]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

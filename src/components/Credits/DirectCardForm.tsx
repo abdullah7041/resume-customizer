@@ -1,3 +1,4 @@
+import { offerValues } from '@/lib/pricing/offer';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createPayment, geideaGuid, paymentRequest } from '@/services/payments';
@@ -103,14 +104,14 @@ export function DirectCardForm({ language, onSubmitted, remember, onWallet, expr
     }
   }
   return <form className="space-y-3" onSubmit={submit} data-sentry-block>
-    <fieldset disabled={busy} className="space-y-3">
+    <fieldset disabled={busy} className="min-w-0 space-y-3">
       <label className="block">{t('pricing.card.name')}<input className={fieldClass} autoComplete="cc-name" name="name" required maxLength={100} /></label>
       <label className="block">{t('pricing.card.number')}<input className={fieldClass} dir="ltr" autoComplete="cc-number" inputMode="numeric" name="number" required pattern="[0-9 ]{15,23}" maxLength={23} /></label>
       <div className="grid grid-cols-2 gap-3">
         <label>{t('pricing.card.expiry')}<input className={fieldClass} dir="ltr" name="expiry" autoComplete="cc-exp" placeholder="MM/YY" required pattern="(0[1-9]|1[0-2])/[0-9]{2}" maxLength={5} /></label>
         <label>{t('pricing.card.code')}<input className={fieldClass} dir="ltr" name="cvv" autoComplete="cc-csc" inputMode="numeric" type="password" required pattern="[0-9]{3,4}" maxLength={4} /></label>
       </div>
-      <button className="min-h-11 w-full rounded-lg bg-emerald-800 font-semibold text-white disabled:opacity-60">{t(busy ? 'pricing.card.bank' : 'pricing.card.pay')}</button>
+      <button className="min-h-11 w-full rounded-lg bg-emerald-800 font-semibold text-white disabled:opacity-60">{t(busy ? 'pricing.card.bank' : 'pricing.card.pay', offerValues(language))}</button>
       {onWallet ? <button type="button" lang={language} onClick={onWallet}
         className="min-h-11 w-full rounded-lg border border-line">
         <span>{t(express ? 'pricing.card.wallet' : 'pricing.card.hosted')}</span>

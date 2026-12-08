@@ -1,3 +1,4 @@
+import { formatCredits } from '@/lib/pricing/offer';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -804,7 +805,7 @@ export function MatchSection({
                     ? (i18n.language === 'ar' ? 'عرض التحليل المحفوظ' : 'View saved analysis')
                     : t('sections.match.analyze', 'Analyze Match with AI')}
                   {/* A saved paid result for these exact inputs can be reused without another charge. */}
-                  {!hasReusablePaidResult && (!isGuestMode || !hasFreePreviewRun()) && <span className="ms-2 text-xs opacity-75">(2 {t('common.credits', 'credits')})</span>}
+                  {!hasReusablePaidResult && (!isGuestMode || !hasFreePreviewRun()) && <span className="ms-2 text-xs opacity-75">({formatCredits(FEATURE_COSTS.ai_match, i18n.language)} {t('common.credits', 'credits')})</span>}
                 </>
               )}
             </GlassButton>
@@ -878,7 +879,7 @@ export function MatchSection({
                   <GlassButton type="button" variant="prominent" className="w-full justify-center font-bold" onClick={handleOptimizeClick}>
                     <Zap className="me-2 h-4 w-4" />
                     {t('sections.match.results.optimizeCta', 'Optimize resume')}
-                    <span className="ms-2 text-xs opacity-80">({FEATURE_COSTS.optimize} {t('common.credits', 'credits')})</span>
+                    <span className="ms-2 text-xs opacity-80">({formatCredits(FEATURE_COSTS.optimize, i18n.language)} {t('common.credits', 'credits')})</span>
                   </GlassButton>
                   <div className="flex items-center justify-center gap-3 text-xs">
                     <button
@@ -930,7 +931,7 @@ export function MatchSection({
                         card explains the "why" without repeating the same text twice. */}
                     {outlook.band === 'low_ceiling' && (
                       <p className="mt-2 text-xs font-semibold opacity-90">
-                        {t('sections.match.results.outlook.spendWarning', { cost: FEATURE_COSTS.optimize })}
+                        {t('sections.match.results.outlook.spendWarning', { cost: formatCredits(FEATURE_COSTS.optimize, i18n.language) })}
                       </p>
                     )}
                   </div>

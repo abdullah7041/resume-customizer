@@ -1,4 +1,4 @@
-// Failing-first regression tests (Task 6): auto-verification integrity.
+// Failing-first regression tests (Task 6): optional verification integrity.
 // R1 — verify must not overwrite the generation-time improvement estimate.
 // R2 — verify must not mutate store applied state (no applyAllOptimizations).
 // R3 — identical optimized text + actionable edits = implementation failure, never
@@ -246,7 +246,7 @@ beforeEach(() => {
     });
 });
 
-describe('auto-verification integrity (Task 6 regressions)', () => {
+describe('optional verification integrity (Task 6 regressions)', () => {
     const setupChangedResumeScenario = () => {
         mockStoreState.originalResume = originalResumeFixture();
         mockStoreState.parsedResumeText =
@@ -271,6 +271,9 @@ describe('auto-verification integrity (Task 6 regressions)', () => {
         // guests only — a signed-in user gets the paid confirmation modal instead.
         renderWithProviders(<OptimizeSection isGuestMode onOptimize={parentOptimizeHandler} />);
         fireEvent.click(screen.getByRole('button', { name: /optimize/i }));
+        const verify = await screen.findByRole('button', { name: /re-score all edits/i });
+        expect(mockAnalyzeResumeWithAI).not.toHaveBeenCalled();
+        fireEvent.click(verify);
         await waitFor(() => {
             expect(mockAnalyzeResumeWithAI).toHaveBeenCalled();
         });
@@ -293,6 +296,22 @@ describe('auto-verification integrity (Task 6 regressions)', () => {
         expect(mockStoreState.optimizationMetrics.afterScore).toBeNull();
     });
 
+    it('releases a stale verification when the suggestions change', async () => {
+        setupChangedResumeScenario();
+        let finish;
+        mockAnalyzeResumeWithAI.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+        const section = <OptimizeSection isGuestMode onOptimize={parentOptimizeHandler} />;
+        const view = renderWithProviders(section);
+        fireEvent.click(screen.getByRole('button', { name: /optimize/i }));
+        fireEvent.click(await screen.findByRole('button', { name: /re-score all edits/i }));
+        await waitFor(() => expect(mockAnalyzeResumeWithAI).toHaveBeenCalledOnce());
+        mockStoreState.optimizations = mockStoreState.optimizations.map(card => ({ ...card, optimized: 'Updated summary for a different suggestion' }));
+        await act(async () => finish({ score: 62 }));
+        view.rerender(<DirectionProvider>{section}</DirectionProvider>);
+        expect(mockSetCachedAssessment).not.toHaveBeenCalled();
+        expect(screen.getByRole('button', { name: /re-score all edits/i })).toBeVisible();
+    });
+
     it('does not store a full-set verification after the job changes', async () => {
         setupChangedResumeScenario();
         let resolveVerify;
@@ -301,6 +320,9 @@ describe('auto-verification integrity (Task 6 regressions)', () => {
             resumeText: mockStoreState.parsedResumeText };
         const { rerender } = renderWithProviders(<OptimizeSection {...props} jobDescription="Role A" />);
         fireEvent.click(screen.getByRole('button', { name: /optimize/i }));
+        const verify = await screen.findByRole('button', { name: /re-score all edits/i });
+        expect(mockAnalyzeResumeWithAI).not.toHaveBeenCalled();
+        fireEvent.click(verify);
         await waitFor(() => expect(mockAnalyzeResumeWithAI).toHaveBeenCalledTimes(1));
         rerender(<DirectionProvider><OptimizeSection {...props} jobDescription="Role B" /></DirectionProvider>);
         await act(async () => { resolveVerify({ score: 58, topHits: [], missingKeywords: [] }); });
@@ -316,6 +338,9 @@ describe('auto-verification integrity (Task 6 regressions)', () => {
             onOptimize={parentOptimizeHandler} jobDescription="Role A"
             resumeText={mockStoreState.parsedResumeText} />);
         fireEvent.click(screen.getByRole('button', { name: /optimize/i }));
+        const verify = await screen.findByRole('button', { name: /re-score all edits/i });
+        expect(mockAnalyzeResumeWithAI).not.toHaveBeenCalled();
+        fireEvent.click(verify);
         await waitFor(() => expect(mockAnalyzeResumeWithAI).toHaveBeenCalledTimes(1));
         unmount();
         await act(async () => { resolveVerify({ score: 58, topHits: [], missingKeywords: [] }); });
@@ -351,6 +376,9 @@ describe('auto-verification integrity (Task 6 regressions)', () => {
 
         renderWithProviders(<OptimizeSection isGuestMode onOptimize={parentOptimizeHandler} />);
         fireEvent.click(screen.getByRole('button', { name: /optimize/i }));
+        const verify = await screen.findByRole('button', { name: /re-score all edits/i });
+        expect(mockAnalyzeResumeWithAI).not.toHaveBeenCalled();
+        fireEvent.click(verify);
         await waitFor(() => {
             expect(mockSetOptimizations).toHaveBeenCalled();
         });
@@ -467,6 +495,19 @@ describe('applied-subset re-verification (genuine post-apply score)', () => {
         await act(async () => { resolveVerify({ score: 58, topHits: [], missingKeywords: [] }); });
         expect(mockStoreState.optimizationMetrics.verifiedApplied).toBeFalsy();
         expect(mockSetCachedAssessment).not.toHaveBeenCalled();
+    });
+
+    it('requests paid confirmation if another device used the free allowance', async () => {
+        setupAppliedScenario();
+        mockAnalyzeResumeWithAI.mockRejectedValueOnce(Object.assign(new Error('used'), { code: 'credits/free-check-unavailable' }));
+        renderWithProviders(<OptimizeSection />);
+        await advancePastDebounce();
+        fireEvent.click(screen.getByRole('button', { name: /recalculate updated score/i }));
+        fireEvent.click(screen.getByRole('button', { name: /continue \(free\)/i }));
+        await advancePastDebounce();
+        expect(mockAnalyzeResumeWithAI).toHaveBeenCalledOnce();
+        expect(mockAnalyzeResumeWithAI.mock.calls[0][3].requireFreeVerify).toBe(true);
+        expect(screen.getByRole('button', { name: 'credits.confirm.continue' })).toBeVisible();
     });
 
     it('shows the free confirm copy when no prior free-verify has been recorded for this job', async () => {

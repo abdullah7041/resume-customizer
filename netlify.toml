@@ -38,6 +38,9 @@
 
 
 # Individual function configurations
+[functions."public-pricing"]
+  included_files = ["index.html"]
+
 [functions."ai"]
   timeout = 30
 
@@ -92,6 +95,21 @@
 [functions."cron-monthly-summary"]
   timeout = 30
   schedule = "0 7 28 * *"
+
+[[redirects]]
+  from = "/pricing"
+  to = "/ar/pricing"
+  status = 301
+
+[[redirects]]
+  from = "/ar/pricing"
+  to = "/.netlify/functions/public-pricing/ar"
+  status = 200
+
+[[redirects]]
+  from = "/en/pricing"
+  to = "/.netlify/functions/public-pricing/en"
+  status = 200
 
 [[redirects]]
   from = "/*"

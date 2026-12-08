@@ -31,15 +31,8 @@ export interface CreditTransaction {
  * Credit costs for each feature
  * Free features cost 0 credits
  */
-export const FEATURE_COSTS = {
-  parse_resume: 0,
-  ai_match: 2,
-  vision2030: 2,
-  optimize: 5,
-  interview_prep: 3,
-  cover_letter: 4,
-  export_template: 0,
-} as const;
+import { FEATURE_COSTS } from '@/lib/pricing/offer';
+export { FEATURE_COSTS };
 
 export type FeatureName = keyof typeof FEATURE_COSTS;
 

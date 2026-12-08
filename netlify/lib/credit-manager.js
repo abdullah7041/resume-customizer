@@ -6,21 +6,9 @@
 import { createClient } from '@supabase/supabase-js';
 import { redactForLog, summarizeErrorForLog } from './sentry.js';
 
-// Free-tier allowance. Signup grant AND monthly cron reset MUST use this —
-// they drifted once (signup 20 vs cron reset 15). Single source of truth.
-export const FREE_TIER_CREDITS = 20;
+import { FREE_TIER_CREDITS, FEATURE_COSTS } from '../../src/lib/pricing/offer.js';
+export { FREE_TIER_CREDITS, FEATURE_COSTS };
 export const SUSPICIOUS_IP_CREDITS = 5;
-
-// Feature pricing (in credits)
-export const FEATURE_COSTS = {
-  parse_resume: 0,        // FREE
-  ai_match: 2,            // Match analysis
-  vision2030: 2,          // Vision 2030 alignment
-  optimize: 5,            // Resume optimization
-  interview_prep: 3,      // Interview questions
-  cover_letter: 4,        // Cover letter generation
-  export_template: 0,     // FREE
-};
 
 /**
  * True when the Supabase auth user has a confirmed email.
@@ -399,7 +387,7 @@ export async function consumeCredits(email, feature, amount = null, operationId 
  * @param {number} amount - Credits to add
  * @param {'referral_reward' | 'feedback_reward' | 'monthly_reset' | 'refund'} type - Transaction type
  * @param {object} [metadata] - Optional metadata
- * @returns {Promise<{success: boolean, creditsRemaining: number}>}
+ * @returns {Promise<{success: boolean, creditsRemaining: number, restored?: boolean}>}
  */
 export async function addCredits(email, amount, type, metadata = {}) {
   const supabase = getSupabaseClient();
@@ -408,7 +396,7 @@ export async function addCredits(email, amount, type, metadata = {}) {
     if (!metadata.debitId) throw createCreditManagerError(400, 'CREDIT_REFUND_RECEIPT_REQUIRED', 'Original credit debit is required');
     const { data, error } = await supabase.rpc('refund_credit_debit', { p_email: email, p_debit_id: metadata.debitId });
     if (error || !Number.isInteger(data?.credits_remaining)) throw createCreditManagerError(503, 'CREDIT_REFUND_FAILED', 'Unable to restore credits');
-    return { success: true, creditsRemaining: data.credits_remaining };
+    return { success: true, creditsRemaining: data.credits_remaining, restored: data.restored };
   }
 
   const { data: rpcData, error: rpcError } = await supabase.rpc('add_credits', {

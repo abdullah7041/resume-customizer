@@ -1,3 +1,4 @@
+import { checkoutUrl, offerValues } from '@/lib/pricing/offer';
 /**
  * CreditBalance Component
  *
@@ -25,26 +26,6 @@ export function CreditBalance({ onClick, variant = 'default', iconOnly = false }
   const [isRefreshing, setIsRefreshing] = useState(false);
   const paymentConfig = usePaymentConfig(!iconOnly);
   const isCompact = variant === 'compact';
-
-  // Calculate time until next reset (30 days from last_reset_date)
-  const resetInfo = useMemo(() => {
-    if (!credits?.resetDate) return { daysRemaining: 0, dateText: '' };
-
-    const lastReset = new Date(credits.resetDate);
-    const nextReset = new Date(lastReset.getTime() + 30 * 24 * 60 * 60 * 1000); // Add 30 days
-    const now = new Date();
-    const diffMs = nextReset.getTime() - now.getTime();
-
-    // Format the date based on locale
-    const locale = isArabic ? 'ar-SA' : 'en-US';
-    const dateText = nextReset.toLocaleDateString(locale, { month: 'short', day: 'numeric' });
-
-    if (diffMs <= 0) return { daysRemaining: 0, dateText };
-
-    const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-
-    return { daysRemaining: days, dateText };
-  }, [credits?.resetDate, isArabic]);
 
   // Color coding based on percentage
   const percentage = credits ? (credits.remaining / credits.total) * 100 : 0;
@@ -139,24 +120,14 @@ export function CreditBalance({ onClick, variant = 'default', iconOnly = false }
             </span>
           </span>
           {typeof credits.purchasedRemaining === 'number' && <span className="text-[10px] text-ink-muted">
-            {t('pricing.pack.balanceSplit', { free: credits.freeRemaining ?? 0, purchased: credits.purchasedRemaining, defaultValue: 'Free: {{free}} · Purchased: {{purchased}}' })}
+            {t('pricing.pack.balanceSplit', { free: (credits.freeRemaining ?? 0).toLocaleString(isArabic ? 'ar-SA-u-nu-arab' : 'en'), purchased: credits.purchasedRemaining.toLocaleString(isArabic ? 'ar-SA-u-nu-arab' : 'en'), defaultValue: 'Free: {{free}} · Purchased: {{purchased}}' })}
           </span>}
-          {!isCompact && resetInfo.dateText && (
-            <span className={cn(
-              "text-[10px] uppercase tracking-wider font-bold opacity-80",
-              colorClasses.text
-            )}>
-              {resetInfo.daysRemaining <= 0
-                ? t('credits.resetsSoon', 'Resets soon')
-                : t('credits.resetsInWithDate', { days: resetInfo.daysRemaining, date: resetInfo.dateText })}
-            </span>
-          )}
         </div>}
       </button>
 
       {!iconOnly && paymentConfig?.enabled && (
-        <a href="/checkout" className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-semibold text-ink-accent underline">
-          {t('pricing.pack.cta')}
+        <a href={checkoutUrl(i18n.language)} className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-semibold text-ink-accent underline">
+          {t('pricing.pack.cta', offerValues(i18n.language))}
         </a>
       )}
 

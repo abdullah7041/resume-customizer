@@ -34,7 +34,7 @@ const baseHandler: Handler = async (event) => {
   let refreshStage = 'preflight';
   const isVerifyMode = rawBody.mode === 'verify';
   // Only the user-initiated applied-subset re-check is eligible for the free
-  // allowance below — the automatic post-optimize verify also sends
+  // allowance below — the optional full-set verification also sends
   // mode:'verify' (same jobText) but must always bill normally, otherwise it
   // silently spends the user's one free check before they ever see it.
   const isAppliedSubsetVerify = !refreshId && isVerifyMode && rawBody.verifyKind === 'applied_subset';
@@ -125,6 +125,14 @@ const baseHandler: Handler = async (event) => {
     const jdHash = createHash('sha256').update(normalizedJobText).digest('hex');
     freeVerifyKey = `${user.id}:${jdHash}`;
     grantedFreeVerify = await tryConsumeFreeAllowance('applied-verify-free', freeVerifyKey);
+  }
+
+  if (isAppliedSubsetVerify && rawBody.requireFreeVerify === true && !grantedFreeVerify && !freePreview) {
+    return {
+      statusCode: 409,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ error: 'Free re-check unavailable. Confirm the credit cost to continue.', code: 'credits/free-check-unavailable' }),
+    };
   }
 
   // Check credits BEFORE processing (2 credits for ai_match)

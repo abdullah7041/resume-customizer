@@ -1,3 +1,5 @@
+import { formatCredits } from '@/lib/pricing/offer';
+import { FEATURE_COSTS } from '@/types/credits';
 import { getPrivateSessionRevision } from '@/lib/auth/privateSession';
 import { privateStorage } from '@/lib/auth/privateSession';
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
@@ -679,7 +681,7 @@ export function InterviewSection({
                 {questions.length > 0
                   ? t('sections.interview.regenerateBehavioral')
                   : t('sections.interview.generateBehavioral')}
-                <span className="ml-2 text-xs opacity-75">(3 {t('common.credits', 'credits')})</span>
+                <span className="ml-2 text-xs opacity-75">({formatCredits(FEATURE_COSTS.interview_prep, i18n.language)} {t('common.credits', 'credits')})</span>
               </GlassButton>
 
               <GlassButton
@@ -692,7 +694,7 @@ export function InterviewSection({
                 {questions.length > 0
                   ? t('sections.interview.regenerateTechnical')
                   : t('sections.interview.generateTechnical')}
-                <span className="ml-2 text-xs opacity-75">(3 {t('common.credits', 'credits')})</span>
+                <span className="ml-2 text-xs opacity-75">({formatCredits(FEATURE_COSTS.interview_prep, i18n.language)} {t('common.credits', 'credits')})</span>
               </GlassButton>
             </div>
 
