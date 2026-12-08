@@ -42,13 +42,17 @@ export function pricingDocument(language: 'ar' | 'en', enabled: boolean) {
       <link rel="canonical" href={url} />
       {['ar', 'en', 'x-default'].map(lang =>
         <link key={lang} rel="alternate" hrefLang={lang} href={site + (lang === 'en' ? '/en/pricing' : '/ar/pricing')} />)}
+      <script dangerouslySetInnerHTML={{ __html: `try {
+        const theme = localStorage.getItem('theme') || localStorage.getItem('watheq:theme');
+        if (theme === 'dark' || theme === 'light') document.documentElement.style.colorScheme = theme;
+      } catch {}` }} />
       <link rel="stylesheet" href="/pricing.css" />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, '\\u003c') }} />
     </head>
     <body className="pricing-page">
       <nav>
         <a className="brand" href={'/?lang=' + language}>واثق · Watheq</a>
-        <div>{['en', 'ar'].map(lang => <a key={lang} lang={lang} href={'/' + lang + '/pricing'}
+        <div><a href="#mj2-faq">{t('pricing.page.questionsLink')}</a>{['en', 'ar'].map(lang => <a key={lang} lang={lang} href={'/' + lang + '/pricing'}
           aria-current={language === lang ? 'page' : undefined}>{lang === 'en' ? 'English' : 'العربية'}</a>)}</div>
       </nav>
       <main className="pricing-sheet">
@@ -59,8 +63,8 @@ export function pricingDocument(language: 'ar' | 'en', enabled: boolean) {
           <a href={'/?lang=' + language + '#mj2-demo'}>{t('pricing.page.demo')}</a>
           <Policies language={language} t={t} />
         </section>
-        <section>
-          <h2>{t('pricing.page.faq')}</h2>
+        <section id="mj2-faq" tabIndex={-1} aria-labelledby="faq-title">
+          <h2 id="faq-title">{t('pricing.page.faq')}</h2>
           {en.pricing.page.questions.map((_, i) => <details key={i}>
             <summary>{t('pricing.page.questions.' + i)}</summary>
             <p>{t(!enabled && i === 2 ? 'pricing.page.outOff' : 'pricing.page.answers.' + i)}</p>
@@ -68,7 +72,7 @@ export function pricingDocument(language: 'ar' | 'en', enabled: boolean) {
           <a className="action" href={'/?start=match&lang=' + language}>{t('pricing.page.start')}</a>
         </section>
       </main>
-      <footer><div className="sbc-verify-seal" data-token={sealId} /></footer>
+      <aside className="verification-aside"><div className="sbc-verify-seal" data-token={sealId} /></aside>
       <script src="https://eauthenticate.saudibusiness.gov.sa/EAuthSealApi/seal.js" async />
     </body>
   </html>);

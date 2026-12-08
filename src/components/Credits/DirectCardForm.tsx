@@ -39,9 +39,8 @@ async function authenticateBank(bank: Window, markup: string, paymentId: string,
   throw new Error('Bank authentication interrupted');
 }
 
-export function DirectCardForm({ language, onSubmitted, remember, onWallet, express }: {
+export function DirectCardForm({ language, onSubmitted, remember, onWallet }: {
   language: 'ar' | 'en';
-  express?: boolean;
   onWallet?: () => void;
   onSubmitted: (paymentId: string, orderId: string) => void;
   remember: (paymentId: string, orderId: string) => void;
@@ -105,6 +104,12 @@ export function DirectCardForm({ language, onSubmitted, remember, onWallet, expr
   }
   return <form className="space-y-3" onSubmit={submit} data-sentry-block>
     <fieldset disabled={busy} className="min-w-0 space-y-3">
+      {onWallet && (
+        <button type="button" onClick={onWallet}
+          className="min-h-11 w-full rounded-lg border border-line px-4 py-2 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink-accent">
+          {t('pricing.card.wallet')}
+        </button>
+      )}
       <label className="block">{t('pricing.card.name')}<input className={fieldClass} autoComplete="cc-name" name="name" required maxLength={100} /></label>
       <label className="block">{t('pricing.card.number')}<input className={fieldClass} dir="ltr" autoComplete="cc-number" inputMode="numeric" name="number" required pattern="[0-9 ]{15,23}" maxLength={23} /></label>
       <div className="grid grid-cols-2 gap-3">
@@ -112,11 +117,6 @@ export function DirectCardForm({ language, onSubmitted, remember, onWallet, expr
         <label>{t('pricing.card.code')}<input className={fieldClass} dir="ltr" name="cvv" autoComplete="cc-csc" inputMode="numeric" type="password" required pattern="[0-9]{3,4}" maxLength={4} /></label>
       </div>
       <button className="min-h-11 w-full rounded-lg bg-emerald-800 font-semibold text-white disabled:opacity-60">{t(busy ? 'pricing.card.bank' : 'pricing.card.pay', offerValues(language))}</button>
-      {onWallet ? <button type="button" lang={language} onClick={onWallet}
-        className="min-h-11 w-full rounded-lg border border-line">
-        <span>{t(express ? 'pricing.card.wallet' : 'pricing.card.hosted')}</span>
-      </button>
-        : <p className="text-sm text-ink-muted">{t('pricing.card.walletDevice')}</p>}
     </fieldset>
     {error && <p role="alert">{t(`pricing.card.${error}`)}</p>}
   </form>;

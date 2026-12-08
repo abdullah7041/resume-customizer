@@ -52,16 +52,28 @@ describe('customer checkout', () => {
     await expect(getPaymentConfig()).resolves.toMatchObject({ enabled: false });
   });
 
-  it.each(['/checkout', '/checkout?walletTest=1'])('keeps the hosted option for ordinary customers at %s', async path => {
+  it.each(['/checkout', '/checkout?walletTest=1'])('shows only the Watheq form when Express is unavailable at %s', async path => {
     window.history.replaceState({}, '', path);
     paymentRequest.mockResolvedValue(false);
-    loadHostedCheckout.mockResolvedValue(class { startPayment() { mountWallet('#watheq-payment-form'); } });
-    createPayment.mockResolvedValue({ paymentId, sessionId: paymentId });
     render(<CheckoutPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'pricing.card.hosted' }));
-    await waitFor(() => expect(loadHostedCheckout).toHaveBeenCalledOnce());
-    expect(createPayment).toHaveBeenCalledWith('en', 'hosted');
-    expect(loadExpressCheckout).not.toHaveBeenCalled();
+    await waitFor(() => expect(paymentRequest).toHaveBeenCalledWith({ action: 'wallet-access' }, expect.anything()));
+    expect(screen.getAllByLabelText('pricing.card.number')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'pricing.card.hosted' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'pricing.card.wallet' })).toBeNull();
+    expect(createPayment).not.toHaveBeenCalled();
+    expect(loadHostedCheckout).not.toHaveBeenCalled();
+  });
+
+  it('opens only the embedded Apple Pay wallet on the standard checkout URL', async () => {
+    window.history.replaceState({}, '', '/checkout?pack=extra-100&lang=en');
+    createPayment.mockResolvedValue({ paymentId, sessionId: paymentId });
+    loadExpressCheckout.mockResolvedValue(class { async create() { return { mount: mountWallet }; } });
+    render(<CheckoutPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'pricing.card.wallet' }));
+    expect(await screen.findByTitle('Apple Pay')).toBeVisible();
+    expect(createPayment).toHaveBeenCalledExactlyOnceWith('en', 'apple-pay');
+    expect(loadHostedCheckout).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('pricing.card.number')).toBeNull();
   });
 
   it.each([undefined, { canMakePayments: () => false }])('keeps card checkout available on unsupported devices', async (wallet) => {
@@ -121,12 +133,13 @@ describe('customer checkout', () => {
     expect(createPayment).not.toHaveBeenCalled();
   });
 
-  it.each(['hosted', undefined])('recovers a hosted session after access changes (saved method %s)', async method => {
+  it.each(['hosted', undefined])('reconciles without reopening a hosted form (saved method %s)', async method => {
     window.history.replaceState({ watheqPayment: { ownerId: 'user', paymentId, method } }, '', method ? '/checkout?walletTest=1' : '/checkout');
     readPaymentStatus.mockResolvedValue({ ...pending, noOrder: true, sessionId: paymentId });
-    loadHostedCheckout.mockResolvedValue(class { startPayment() { mountWallet('#watheq-payment-form'); } });
-    render(<CheckoutPage />);
-    await waitFor(() => expect(screen.getByTitle('Secure payment')).toBeVisible());
+    await act(async () => { render(<CheckoutPage />); });
+    expect(readPaymentStatus).toHaveBeenCalled();
+    expect(loadHostedCheckout).not.toHaveBeenCalled();
+    expect(document.querySelector('iframe')).toBeNull();
     expect(loadExpressCheckout).not.toHaveBeenCalled();
     expect(createPayment).not.toHaveBeenCalled();
   });

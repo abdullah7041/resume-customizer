@@ -455,7 +455,7 @@ function FinalCta({ t, onGetStarted }: { t: TranslationApi["t"]; onGetStarted: (
 }
 
 export default function LandingPage({ onGetStarted, showSignIn, initialSection }: LandingPageProps) {
-  if (!initialSection && /^#mj2-(pricing|demo)$/.test(window.location.hash)) {
+  if (!initialSection && /^#mj2-(pricing|demo|faq)$/.test(window.location.hash)) {
     initialSection = window.location.hash.slice(1);
   }
   const { t, i18n } = useTranslation();
@@ -475,6 +475,8 @@ export default function LandingPage({ onGetStarted, showSignIn, initialSection }
     let attempts = 0;
     let timer: ReturnType<typeof setTimeout>;
     const scroll = () => {
+      // Let a newer in-page link take precedence while the hero settles.
+      if (window.location.hash && window.location.hash !== '#' + initialSection) return;
       const el = document.getElementById(initialSection);
       if (el) el.scrollIntoView({ behavior: attempts === 0 ? "auto" : "smooth", block: "start" });
       attempts += 1;

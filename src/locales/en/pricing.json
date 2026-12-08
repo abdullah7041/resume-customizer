@@ -17,10 +17,8 @@
       "expiry": "Expiry (MM/YY)",
       "code": "Security code",
       "pay": "Pay SAR {{price}}",
-      "hosted": "Apple Pay or other payment methods",
       "useCard": "Pay by card",
-      "walletDevice": "To use Apple Pay, open checkout in Safari on an Apple Pay–compatible device.",
-      "wallet": "Choose digital wallet",
+      "wallet": "Continue with Apple Pay",
       "bank": "Complete bank verification",
       "popup": "Allow the bank verification window and try again.",
       "error": "Card verification could not be completed. Please try again."
@@ -94,6 +92,7 @@
       "proof": "See a CV edit before you start",
       "proofBody": "See how an example CV bullet is tailored to a job ad using the candidate’s existing experience. Review all suggested edits before you use them.",
       "demo": "See the CV example",
+      "questionsLink": "Questions",
       "faq": "Questions about credits",
       "questions": [
         "Do I need a subscription?",

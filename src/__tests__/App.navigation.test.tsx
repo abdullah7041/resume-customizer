@@ -174,7 +174,7 @@ describe('App compliance navigation', () => {
 
   it.each([false, true])('opens direct landing anchors with signedIn=%s', async signedIn => {
     account.signedIn = signedIn;
-    for (const id of ['mj2-demo', 'mj2-pricing']) {
+    for (const id of ['mj2-demo', 'mj2-pricing', 'mj2-faq']) {
       setPath('/?lang=en#' + id);
       const view = render(<App />);
       expect(await screen.findByText('Landing section: ' + id)).toBeVisible();

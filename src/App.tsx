@@ -60,7 +60,7 @@ const getCurrentPath = () => {
 function linkedLandingSection() {
   if (typeof window === "undefined" || window.location.pathname !== "/") return null;
   const { hash } = window.location;
-  return hash === "#mj2-pricing" || hash === "#mj2-demo" ? hash.slice(1) : null;
+  return hash === "#mj2-pricing" || hash === "#mj2-demo" || hash === "#mj2-faq" ? hash.slice(1) : null;
 }
 
 export default function App() {

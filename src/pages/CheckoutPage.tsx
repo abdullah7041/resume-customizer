@@ -6,7 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { usePaymentConfig } from '@/hooks/usePaymentConfig';
 import { useUserCredits } from '@/hooks/useUserCredits';
 import { getSkylineUrls } from '@/lib/assets';
-import { loadExpressCheckout, loadHostedCheckout } from '@/services/geideaCheckout';
+import { loadExpressCheckout } from '@/services/geideaCheckout';
 import { createPayment, geideaGuid, paymentRequest, PaymentRequestError, readPaymentStatus } from '@/services/payments';
 import type { PaymentCheckout, PaymentConfig, PaymentStatus } from '@/types/payments';
 
@@ -62,7 +62,7 @@ function outcome(payment: PaymentStatus, reference: Reference) {
 const actionClass = 'inline-flex min-h-11 items-center rounded-xl bg-emerald-800 px-5 py-2.5 font-semibold text-white hover:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink-accent';
 const linkClass = 'inline-flex min-h-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-accent';
 
-function PaymentPanel({ ownerId, language, config, express }: { express: boolean; ownerId: string; language: CheckoutLanguage; config: PaymentConfig | null }) {
+function PaymentPanel({ ownerId, language, config }: { ownerId: string; language: CheckoutLanguage; config: PaymentConfig | null }) {
   const { t } = useTranslation();
   const { refetch } = useUserCredits();
   const [reference, setReference] = useState(() => readReference(ownerId));
@@ -76,7 +76,7 @@ function PaymentPanel({ ownerId, language, config, express }: { express: boolean
     try { return wallet?.canMakePayments() === true; }
     catch { return false; }
   });
-  const [method, setMethod] = useState<Reference['method']>();
+  const [showWallet, setShowWallet] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [formReady, setFormReady] = useState(false);
   const [startupError, setStartupError] = useState(false);
@@ -86,7 +86,16 @@ function PaymentPanel({ ownerId, language, config, express }: { express: boolean
   const createRequest = useRef<Promise<PaymentCheckout> | null>(null);
   const lastRefreshed = useRef<PaymentStatus | null>(null);
   const enabled = config?.enabled;
-  const formTitle = method === 'apple-pay' ? 'Apple Pay' : t('pricing.checkout.formTitle');
+  const [express, setExpress] = useState(false);
+  useEffect(() => {
+    if (!enabled || !supportsApplePay) return;
+    const controller = new AbortController();
+    void paymentRequest({ action: 'wallet-access' }, controller.signal)
+      .then(value => { if (!controller.signal.aborted) setExpress(value === true); })
+      .catch(() => { if (!controller.signal.aborted) setExpress(false); });
+    return () => controller.abort();
+  }, [enabled, supportsApplePay]);
+
 
   useEffect(() => {
     if (reference || !createRequest.current) saveReference(ownerId, reference, language);
@@ -95,11 +104,12 @@ function PaymentPanel({ ownerId, language, config, express }: { express: boolean
 
   useEffect(() => {
     const host = hostRef.current;
-    if (!method || reference || invalidReturn || !enabled || !host) return;
+    if (!showWallet || reference || invalidReturn || !enabled || !host) return;
     let active = true;
     let finished = false;
 
-    async function mountForm(container: HTMLDivElement, method: NonNullable<Reference['method']>) {
+    async function mountForm(container: HTMLDivElement) {
+      const method = 'apple-pay' as const;
       createRequest.current ??= createPayment(language, method).catch((error: unknown) => {
         createRequest.current = null;
         throw error;
@@ -122,40 +132,34 @@ function PaymentPanel({ ownerId, language, config, express }: { express: boolean
       const error = (payload: unknown) => finish(payload, 'error');
       const cancel = (payload: unknown) => finish(payload, 'cancel');
       try {
-        if (method === 'apple-pay') {
-          const Checkout = await loadExpressCheckout();
-          if (!active) return;
-          const checkout = await new Checkout().create({
-            sessionId, onSuccess: success, onError: error, onCancel: cancel,
-          });
-          if (!active) return;
-          checkout.mount(`#${containerId}`);
-        } else {
-          const Checkout = await loadHostedCheckout();
-          if (!active) return;
-          new Checkout(success, error, cancel).startPayment(sessionId, null, containerId);
-        }
+        const Checkout = await loadExpressCheckout();
+        if (!active) return;
+        const checkout = await new Checkout().create({
+          sessionId, onSuccess: success, onError: error, onCancel: cancel,
+        });
+        if (!active) return;
+        checkout.mount(`#${containerId}`);
         if (finished) return;
         const iframe = container.querySelector('iframe');
         if (!iframe) {
           setStartupError(true);
           return;
         }
-        iframe.title = formTitle;
+        iframe.title = 'Apple Pay';
         setFormReady(true);
       } catch {
         if (active) setStartupError(true);
       }
     }
 
-    void mountForm(host, method).catch(() => {
+    void mountForm(host).catch(() => {
       if (active) setStartupError(true);
     });
     return () => {
       active = false;
       host.replaceChildren();
     };
-  }, [attempt, method, enabled, formTitle, invalidReturn, language, ownerId, reference]);
+  }, [attempt, showWallet, enabled, invalidReturn, language, ownerId, reference]);
 
   useEffect(() => {
     if (!reference) return;
@@ -174,14 +178,12 @@ function PaymentPanel({ ownerId, language, config, express }: { express: boolean
           window.clearTimeout(slowCheck);
           return;
         }
-        // Before the trial, hosted checkout was the only resumable SDK session.
-        // An untagged trial session is ambiguous. Keep reconciling until it settles or expires.
-        const savedMethod = payment.method ?? (returnedPayment().get('walletTest') === '1' ? undefined : 'hosted');
-        const canResume = savedMethod === 'hosted' || (savedMethod === 'apple-pay' && express && supportsApplePay);
+        // Reconcile legacy payments without reopening a second card form.
+        const canResume = payment.method === 'apple-pay' && express && supportsApplePay;
         if (canResume && enabled && status.noOrder && status.sessionId && !payment.callback && payment.cancelled === undefined && !payment.orderId) {
           createRequest.current = Promise.resolve({ paymentId: payment.paymentId, sessionId: status.sessionId, environment: status.environment });
           setCheckingLonger(false);
-          setMethod(savedMethod);
+          setShowWallet(true);
           setReference(null);
           return;
         }
@@ -218,7 +220,7 @@ function PaymentPanel({ ownerId, language, config, express }: { express: boolean
   function retry() {
     if (!startupError) {
       createRequest.current = null;
-      setMethod(undefined);
+      setShowWallet(false);
     }
     setFormReady(false);
     setStartupError(false);
@@ -232,19 +234,19 @@ function PaymentPanel({ ownerId, language, config, express }: { express: boolean
   const canRetry = enabled && ((!reference && startupError) || finalStatus === 'walletError' || finalStatus === 'failed' || finalStatus === 'cancelled' || finalStatus === 'expired');
   const statusMessage = lookupError ?? (invalidReturn ? 'invalid' : reference
     ? finalStatus ?? (checkingLonger ? 'pendingLonger' : 'pending')
-    : !config ? 'loading' : !enabled ? 'disabled' : startupError ? (method === 'apple-pay' ? 'walletUnavailable' : 'error') : method && !formReady ? 'loading' : null);
+    : !config ? 'loading' : !enabled ? 'disabled' : startupError ? 'walletUnavailable' : showWallet && !formReady ? 'loading' : null);
   const isSandbox = (result?.environment ?? config?.environment) === 'sandbox' && Boolean(enabled || result);
 
   return <>
     {isSandbox && <p className="rounded-lg bg-amber-100 p-3 text-sm text-amber-950 dark:bg-amber-900/40 dark:text-amber-100">{t('pricing.checkout.sandbox')}</p>}
-    {enabled && !reference && !invalidReturn && !method && <DirectCardForm language={language}
-      express={express} onWallet={!express || supportsApplePay ? () => setMethod(express ? 'apple-pay' : 'hosted') : undefined}
+    {enabled && !reference && !invalidReturn && !showWallet && <DirectCardForm language={language}
+      onWallet={express && supportsApplePay ? () => setShowWallet(true) : undefined}
       remember={(paymentId, orderId) => saveReference(ownerId, { paymentId, orderId }, language)}
       onSubmitted={(paymentId, orderId) => setReference({ paymentId, orderId })} />}
     <div id={containerId} ref={hostRef} className="min-w-0 [&>iframe]:block [&>iframe]:max-w-full [&>iframe]:border-0" hidden={!formReady || Boolean(reference)} />
     <p role="status" className="empty:sr-only">{statusMessage && t(`pricing.checkout.${statusMessage}`, offerValues(language))}</p>
-    {method === 'apple-pay' && startupError && !reference && <button type="button" className={linkClass} onClick={() => {
-      setMethod(undefined);
+    {showWallet && startupError && !reference && <button type="button" className={linkClass} onClick={() => {
+      setShowWallet(false);
       createRequest.current = null;
       setFormReady(false);
       setStartupError(false);
@@ -252,21 +254,6 @@ function PaymentPanel({ ownerId, language, config, express }: { express: boolean
     }}>{t('pricing.card.useCard')}</button>}
     {canRetry && <button type="button" className={actionClass} onClick={retry}>{t('pricing.checkout.new')}</button>}
   </>;
-}
-
-function AccountCheckout(props: Omit<Parameters<typeof PaymentPanel>[0], 'express'>) {
-  const [requested] = useState(() => returnedPayment().get('walletTest') === '1');
-  const [express, setExpress] = useState<boolean | null>(requested ? null : false);
-  const { t } = useTranslation();
-  useEffect(() => {
-    if (!requested) return;
-    const controller = new AbortController();
-    void paymentRequest({ action: 'wallet-access' }, controller.signal)
-      .then(value => { if (!controller.signal.aborted) setExpress(value === true); })
-      .catch(() => { if (!controller.signal.aborted) setExpress(false); });
-    return () => controller.abort();
-  }, [requested]);
-  return express === null ? <p role="status">{t('pricing.checkout.loading')}</p> : <PaymentPanel {...props} express={express} />;
 }
 
 export default function CheckoutPage() {
@@ -315,7 +302,7 @@ export default function CheckoutPage() {
         <section aria-label={t('pricing.checkout.formTitle')} className="min-w-0 space-y-3 md:rounded-2xl md:bg-surface-strong md:p-5 md:shadow-xl">
           {params.has('pack') && params.get('pack') !== PACK_ID && !hasReturn ? <p role="status">{t('pricing.checkout.invalid')}</p>
             : loading ? <p role="status">{t('pricing.checkout.loading')}</p>
-            : user ? <AccountCheckout key={user.id} ownerId={user.id} language={language} config={config} />
+            : user ? <PaymentPanel key={user.id} ownerId={user.id} language={language} config={config} />
               : !config ? <p role="status">{t('pricing.checkout.loading')}</p>
                 : config.enabled || hasReturn ? <button type="button" className={actionClass} onClick={() => void signIn()}>{t(hasReturn ? 'pricing.checkout.resume' : 'pricing.checkout.signIn', values)}</button>
                   : <p role="status">{t('pricing.checkout.disabled')}</p>}
