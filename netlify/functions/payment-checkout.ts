@@ -21,6 +21,7 @@ const schema = z.discriminatedUnion('action', [
 ]);
 
 const baseHandler: Handler = async (event) => {
+  let trace: { stage: string; paymentId?: string } | undefined;
   try {
     if (event.httpMethod === 'GET') return { statusCode: 200, headers, body: JSON.stringify({
       enabled: isPurchaseEnabled(process.env.GEIDEA_PAYMENTS_ENABLED, process.env.GEIDEA_ENVIRONMENT), priceSar: GEIDEA_PACK_PRICE_SAR,
@@ -52,6 +53,7 @@ const baseHandler: Handler = async (event) => {
       throw new GeideaError(403, 'payment/wallet-restricted', 'Wallet test is restricted');
     }
     if (parsed.data.action === 'initiate' || parsed.data.action === 'authenticate' || parsed.data.action === 'pay') {
+      trace = { stage: parsed.data.action, paymentId: parsed.data.paymentId };
       return { statusCode: 200, headers, body: JSON.stringify(await directPayment(client, user.id, parsed.data)) };
     }
     if (parsed.data.action === 'history') {
@@ -101,6 +103,7 @@ const baseHandler: Handler = async (event) => {
     const config = getGeideaConfig();
     await getUserCredits(user.email, { emailVerified: true, ipAddress: getClientIP(event) });
     const paymentId = randomUUID();
+    trace = { stage: 'create', paymentId };
     const { error: insertError } = await client.from('credit_purchases').insert({
       id: paymentId, user_id: user.id, email: user.email, amount_minor: GEIDEA_PACK_PRICE_SAR * 100, currency: 'SAR', environment, status: 'created',
     });
@@ -112,8 +115,8 @@ const baseHandler: Handler = async (event) => {
     return { statusCode: 200, headers, body: JSON.stringify({ paymentId, sessionId, checkoutUrl: `${GEIDEA_CHECKOUT_ORIGIN}/hpp/checkout/?${sessionId}`, environment }) };
   } catch (error) {
     const failure = error instanceof GeideaError ? error : new GeideaError(500, 'payment/internal-error', 'Unable to process payment request');
-    console.warn('[PaymentCheckout]', { status: failure.status, code: failure.code });
-    return { statusCode: failure.status, headers, body: JSON.stringify({ error: { status: failure.status, code: failure.code, message: failure.message } }) };
+    console.warn('[PaymentCheckout]', { ...trace, status: failure.status, code: failure.code, ...failure.provider });
+    return { statusCode: failure.status, headers, body: JSON.stringify({ error: { status: failure.status, code: failure.code, message: failure.message, ...(trace?.paymentId && { paymentId: trace.paymentId }) } }) };
   }
 };
 

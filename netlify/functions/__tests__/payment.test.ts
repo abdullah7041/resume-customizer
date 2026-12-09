@@ -83,7 +83,8 @@ describe('GEIDEA checkout endpoint', () => {
     expect(JSON.parse((await invoke(checkout, start)).body!)).toEqual({ orderId, methodHtml: null });
     expect((await invoke(checkout, { action: 'pay', paymentId: id, paymentMethod: method })).statusCode).toBe(409);
     vi.mocked(fetch).mockResolvedValueOnce(Response.json({ ...ok, orderId, gatewayDecision: 'ContinueToPay', threeDSecureId: sessionId, htmlBodyContent: 'bank challenge' }));
-    expect(JSON.parse((await invoke(checkout, { action: 'authenticate', paymentId: id, paymentMethod: method, language: 'ar', userAgent: 'test', timeZone: -180 })).body!)).toEqual({ challengeHtml: 'bank challenge' });
+    expect(JSON.parse((await invoke(checkout, { action: 'authenticate', paymentId: id, paymentMethod: method, providerDeviceId: 'a'.repeat(32), language: 'ar', userAgent: 'test', timeZone: -180 })).body!)).toEqual({ challengeHtml: 'bank challenge' });
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[1][1]?.body)).deviceIdentification).toEqual({ providerDeviceId: 'a'.repeat(32), language: 'ar', userAgent: 'test' });
     vi.mocked(fetch).mockResolvedValueOnce(Response.json(ok));
     for (let attempt = 0; attempt < 2; attempt++) {
       expect((await invoke(checkout, { action: 'pay', paymentId: id, paymentMethod: method })).statusCode).toBe(200);
@@ -91,6 +92,19 @@ describe('GEIDEA checkout endpoint', () => {
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(rpc).not.toHaveBeenCalled();
     expect([...directState.values()]).toEqual([sessionId, '1']);
+  });
+
+  it('limits authentication failure logs to the step, reference and safe codes', async () => {
+    row = { id, user_id: id, session_id: sessionId, order_id: null, environment: 'live', status: 'pending', created_at: new Date().toISOString() };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      vi.mocked(fetch).mockResolvedValueOnce(Response.json({ responseCode: '300', detailedResponseCode: '301', detailedResponseMessage: 'sensitive text' }));
+      const response = await invoke(checkout, { action: 'initiate', paymentId: id, cardNumber: '4111111111111111' });
+      expect(response.statusCode).toBe(422);
+      expect(warn).toHaveBeenCalledWith('[PaymentCheckout]', { stage: 'initiate', paymentId: id, status: 422, code: 'payment/authentication', responseCode: '300', detailedResponseCode: '301' });
+      expect(response.body).not.toContain('sensitive text');
+      expect(rpc).not.toHaveBeenCalled();
+    } finally { warn.mockRestore(); }
   });
 
   it('shows an existing live credit grant once and excludes another owner’s grants', async () => {

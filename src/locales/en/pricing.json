@@ -21,7 +21,17 @@
       "wallet": "Continue with Apple Pay",
       "bank": "Complete bank verification",
       "popup": "Allow the bank verification window and try again.",
-      "error": "Card verification could not be completed. Please try again."
+      "invalidNumber": "Check the card number for a missing or mistyped digit.",
+      "preparing": "Preparing bank verification. Keep this window open.",
+      "processing": "Processing payment…",
+      "sessionError": "Checkout could not start. Try again in a moment.",
+      "initiateError": "Card verification could not start. Check your card details. If this continues, contact support with the reference below.",
+      "authenticateError": "Verification could not continue. Check the card details or contact support with the reference below.",
+      "challengeError": "Bank verification did not complete. Try again or contact your bank.",
+      "interrupted": "The verification window was closed before payment. Start again when you are ready.",
+      "signIn": "Your session has ended. Sign in again to continue.",
+      "verifyEmail": "Verify your account email before paying.",
+      "reference": "Payment reference:"
     },
     "checkout": {
       "walletError": "The payment could not be completed. Try again or choose another payment method.",

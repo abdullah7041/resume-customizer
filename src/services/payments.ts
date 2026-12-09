@@ -40,7 +40,7 @@ export function getPaymentConfig(): Promise<PaymentConfig> {
 }
 
 export class PaymentRequestError extends Error {
-  constructor(public status: number, public code: string, message: string) {
+  constructor(public status: number, public code: string, message: string, public paymentId?: string) {
     super(message);
   }
 }
@@ -57,9 +57,9 @@ export async function paymentRequest(body: Record<string, unknown>, signal?: Abo
       : signal ?? AbortSignal.timeout(20000),
   });
   if (!response.ok) {
-    const failure = z.object({ error: z.object({ code: z.string(), message: z.string() }) })
+    const failure = z.object({ error: z.object({ code: z.string(), message: z.string(), paymentId: z.uuid().optional() }) })
       .safeParse(await response.json().catch(() => null)).data?.error;
-    throw new PaymentRequestError(response.status, failure?.code ?? 'payment/request-failed', failure?.message ?? 'Payment request failed');
+    throw new PaymentRequestError(response.status, failure?.code ?? 'payment/request-failed', failure?.message ?? 'Payment request failed', failure?.paymentId);
   }
   return response.json();
 }

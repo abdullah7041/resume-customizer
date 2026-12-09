@@ -47,6 +47,51 @@ beforeEach(() => {
 });
 
 describe('customer checkout', () => {
+  it('rejects a mistyped card number before opening bank verification or creating a purchase', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    try {
+      render(<CheckoutPage />);
+      const number = await screen.findByLabelText('pricing.card.number');
+      fireEvent.change(number, { target: { value: '4111 1111 1111 1112' } });
+      fireEvent.submit(number.closest('form')!);
+      expect(screen.getByRole('alert')).toHaveTextContent('pricing.card.invalidNumber');
+      expect(open).not.toHaveBeenCalled();
+      expect(createPayment).not.toHaveBeenCalled();
+    } finally { open.mockRestore(); }
+  });
+
+  it.each(['initiate', 'authenticate', 'cancel', 'lost-pay-response'])('reconciles or reports a safe next step at %s', async scenario => {
+    const bank = { closed: false, close: vi.fn(), document: document.implementation.createHTMLDocument() };
+    const open = vi.spyOn(window, 'open').mockReturnValue(bank as unknown as Window);
+    const actions: string[] = [];
+    createPayment.mockResolvedValue({ paymentId, sessionId: paymentId, environment: 'sandbox' });
+    readPaymentStatus.mockResolvedValue(pending);
+    paymentRequest.mockImplementation(async ({ action }: { action: string }) => {
+      if (action === 'wallet-access') return false;
+      actions.push(action);
+      if (action === scenario || action === 'pay') throw new Error('Fixture failure');
+      if (scenario === 'cancel') bank.closed = true;
+      return action === 'initiate' ? { orderId: paymentId, methodHtml: null } : { challengeHtml: null };
+    });
+    try {
+      render(<CheckoutPage />);
+      const number = await screen.findByLabelText('pricing.card.number');
+      fireEvent.change(number, { target: { value: '4111 1111 1111 1111' } });
+      fireEvent.submit(number.closest('form')!);
+      expect(bank.document.body.textContent).toBe('pricing.card.preparing');
+      if (scenario === 'lost-pay-response') {
+        await waitFor(() => expect(readPaymentStatus).toHaveBeenCalled());
+        expect(actions).toEqual(['initiate', 'authenticate', 'pay']);
+        expect(screen.queryByLabelText('pricing.card.number')).toBeNull();
+      } else {
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent(scenario === 'cancel' ? 'pricing.card.interrupted' : 'pricing.card.' + scenario + 'Error');
+        expect(alert).toHaveTextContent(paymentId);
+        expect(actions).not.toContain('pay');
+      }
+    } finally { open.mockRestore(); }
+  });
+
   it('disables new purchases when the public configuration cannot be loaded', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     await expect(getPaymentConfig()).resolves.toMatchObject({ enabled: false });

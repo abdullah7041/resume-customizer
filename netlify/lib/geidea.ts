@@ -19,8 +19,15 @@ const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-
 const configSchema = z.object({ publicKey: uuid, apiPassword: z.string().min(1), siteUrl: z.url() });
 export type GeideaConfig = z.infer<typeof configSchema>;
 
+// Provider messages may contain card data. Retain only documented numeric status codes.
+const providerCode = z.string().regex(/^\d{3}(?:\.\d{3})?$/);
+export function providerCodes(body: unknown) {
+  return z.object({ responseCode: providerCode, detailedResponseCode: providerCode.optional() })
+    .safeParse(body).data;
+}
+
 export class GeideaError extends Error {
-  constructor(public status: number, public code: string, message: string) {
+  constructor(public status: number, public code: string, message: string, public provider?: ReturnType<typeof providerCodes>) {
     super(message);
     this.name = 'GeideaError';
   }
@@ -56,9 +63,13 @@ export async function geideaRequest(config: GeideaConfig, path: string, body?: u
       signal: AbortSignal.timeout(8000),
       redirect: 'error',
     });
-    if (!response.ok) throw new Error('Provider response failed');
+    if (!response.ok) {
+      throw new GeideaError(502, 'payment/provider-unavailable', 'GEIDEA request failed',
+        providerCodes(await response.json().catch(() => null)));
+    }
     return await response.json();
-  } catch {
+  } catch (error) {
+    if (error instanceof GeideaError) throw error;
     throw new GeideaError(502, 'payment/provider-unavailable', 'GEIDEA request failed');
   }
 }
