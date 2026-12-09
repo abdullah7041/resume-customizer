@@ -29,7 +29,9 @@ describe.each(['ar', 'en'])('public pricing in %s', language => {
     expect(doc.querySelector('a[href="/checkout?pack=extra-100&lang=' + language + '"]')).toBeTruthy();
     expect(doc.querySelectorAll('a[href="/?start=match&lang=' + language + '"]').length).toBe(2);
     expect(doc.querySelector('a[href="/?lang=' + language + '#mj2-demo"]')).toBeTruthy();
-    expect(doc.querySelectorAll('details summary').length).toBeGreaterThanOrEqual(5);
+    expect(doc.querySelector('nav a[href="#mj2-faq"]')).toBeTruthy();
+    expect(doc.querySelectorAll('#mj2-faq details summary')).toHaveLength(5);
+    expect(doc.querySelector('aside .sbc-verify-seal')).toBeTruthy();
     const format = new Intl.NumberFormat(language === 'ar' ? 'ar-SA-u-nu-arab' : 'en');
     const rows = Array.from(doc.querySelectorAll('table tbody tr'));
     const rates = [FEATURE_COSTS.ai_match, FEATURE_COSTS.optimize, FEATURE_COSTS.cover_letter, FEATURE_COSTS.interview_prep, FEATURE_COSTS.vision2030, FEATURE_COSTS.parse_resume, FEATURE_COSTS.export_template];
@@ -51,9 +53,9 @@ describe.each(['ar', 'en'])('public pricing in %s', language => {
     const home = new window.DOMParser().parseFromString(readFileSync('index.html', 'utf8'), 'text/html');
     const sealId = home.querySelector('.sbc-verify-seal')?.getAttribute('data-token');
     expect(sealId).toBeTruthy();
-    expect(doc.querySelector('footer .sbc-verify-seal')?.getAttribute('data-token')).toBe(sealId);
+    expect(doc.querySelector('aside .sbc-verify-seal')?.getAttribute('data-token')).toBe(sealId);
     expect(readFileSync('netlify/lib/pricing-document.tsx', 'utf8')).not.toContain(sealId!);
-    expect(doc.querySelector('footer .sbc-verify-seal')?.hasAttribute('data-position')).toBe(false);
+    expect(doc.querySelector('aside .sbc-verify-seal')?.hasAttribute('data-position')).toBe(false);
     expect(doc.querySelector('script[src="https://eauthenticate.saudibusiness.gov.sa/EAuthSealApi/seal.js"]')).toBeTruthy();
   });
 
