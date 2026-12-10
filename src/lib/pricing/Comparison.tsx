@@ -47,7 +47,7 @@ export function Comparison({ language, enabled, t, standalone }: Props) {
         <p>{t('pricing.pack.description', values)}</p>
         <div className="decision">
           {enabled ? <>
-            <a className="action" href={checkoutUrl(language)}>{t('pricing.page.continueLabel')}</a>
+            <a className="action" href={checkoutUrl(language)}>{t('pricing.pack.cta', values)}</a>
             <small>{t('pricing.page.signInNote')}</small>
           </> : <p role="status">{t('pricing.checkout.disabled')}</p>}
           <Policies language={language} t={t} />

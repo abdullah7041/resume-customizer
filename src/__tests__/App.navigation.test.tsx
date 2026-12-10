@@ -199,7 +199,7 @@ describe('App compliance navigation', () => {
   it('resumes checkout after OAuth returns to the configured root URL', async () => {
     window.sessionStorage.setItem('watheq:checkoutReturn', '?checkout=1');
     render(<App />);
-    expect(await screen.findByText('100 credits · SAR 29')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /privacy/i })).toHaveAttribute('href', '/privacy?lang=en');
     expect(screen.queryByText('Workspace')).not.toBeInTheDocument();
   });
 

@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 const API_ORIGIN = 'https://api.ksamerchant.geidea.net';
 export const GEIDEA_TEST_AMOUNT = 1;
-import { PACK_PRICE_SAR as GEIDEA_PACK_PRICE_SAR, PACK_CREDITS as GEIDEA_PACK_CREDITS } from '../../src/lib/pricing/offer.js';
+import { checkoutUrl, PACK_PRICE_SAR as GEIDEA_PACK_PRICE_SAR, PACK_CREDITS as GEIDEA_PACK_CREDITS } from '../../src/lib/pricing/offer.js';
 export { GEIDEA_PACK_PRICE_SAR, GEIDEA_PACK_CREDITS };
 export const geideaGuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 export type PaymentEnvironment = 'sandbox' | 'live';
@@ -75,7 +75,7 @@ export async function geideaRequest(config: GeideaConfig, path: string, body?: u
 }
 
 const successCodes = { responseCode: z.literal('000'), detailedResponseCode: z.literal('000') };
-export async function createCheckoutSession(config: GeideaConfig, reference: string, language: 'ar' | 'en', customerPack?: { email: string; wallet?: 'apple-pay'; embedded?: boolean; direct?: boolean }) {
+export async function createCheckoutSession(config: GeideaConfig, reference: string, language: 'ar' | 'en', customerPack?: { email: string }) {
   uuid.parse(reference);
   const amount = customerPack ? GEIDEA_PACK_PRICE_SAR : GEIDEA_TEST_AMOUNT;
   const timestamp = new Date().toISOString();
@@ -86,24 +86,16 @@ export async function createCheckoutSession(config: GeideaConfig, reference: str
     merchantReferenceId: reference,
     signature: signature(config, `${config.publicKey}${amount.toFixed(2)}SAR${reference}${timestamp}`),
     callbackUrl: `${config.siteUrl}/.netlify/functions/${customerPack ? 'payment-webhook' : 'geidea-webhook'}`,
-    ...(customerPack?.wallet ? {
-      expressCheckouts: [{ wallet: customerPack.wallet, label: 'Apple Pay' }],
-    } : customerPack?.direct ? {
-      returnUrl: `${config.siteUrl}/.netlify/functions/payment-bank-return?payment=${reference}&`,
-    } : customerPack?.embedded ? {
-      appearance: {
-        styles: { hppProfile: 'compressed', headerColor: '#064e3b' },
-      },
-    } : {
-      returnUrl: `${config.siteUrl}/${customerPack ? 'checkout' : 'dev/payments'}?payment=${reference}`,
-    }),
+    returnUrl: customerPack
+      ? `${config.siteUrl}${checkoutUrl(language)}&payment=${reference}&`
+      : `${config.siteUrl}/dev/payments?payment=${reference}`,
     paymentOperation: 'Pay',
     cardOnFile: false,
     language,
     ...(customerPack ? { customer: { email: customerPack.email } } : {}),
   });
   const parsed = z.object({ ...successCodes, session: z.object({ id: uuid }) }).safeParse(result);
-  if (!parsed.success) throw new GeideaError(502, 'payment/session-failed', 'Unable to create checkout session');
+  if (!parsed.success) throw new GeideaError(502, 'payment/session-failed', 'Unable to create checkout session', providerCodes(result));
   return parsed.data.session.id;
 }
 

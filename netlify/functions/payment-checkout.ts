@@ -1,5 +1,5 @@
 import { isPurchaseEnabled } from '../../src/lib/pricing/offer.js';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { Handler } from '@netlify/functions';
 import { z } from 'zod';
 import { createCheckoutSession, GEIDEA_CHECKOUT_ORIGIN, GEIDEA_PACK_CREDITS, GEIDEA_PACK_PRICE_SAR, GeideaError, geideaGuid, getGeideaConfig, getPaymentEnvironment, recoverCreditOrder, verifyCreditOrder } from '../lib/geidea.js';
@@ -8,15 +8,11 @@ import { getUserCredits, isEmailVerified } from '../lib/credit-manager.js';
 import { getClientIP } from '../lib/ip-utils.js';
 import { withRateLimit } from '../lib/rate-limiter.js';
 
-import { directActions, directPayment } from '../lib/geidea-direct.js';
-
 const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
 const fields = 'id,status,order_id,session_id,environment,remaining_credits,granted_at,refunded_minor,updated_at';
 const schema = z.discriminatedUnion('action', [
-  ...directActions,
-  z.object({ action: z.literal('wallet-access') }).strict(),
   z.object({ action: z.literal('history') }).strict(),
-  z.object({ action: z.literal('create'), language: z.enum(['en', 'ar']).default('en'), wallet: z.literal('apple-pay').optional(), embedded: z.boolean().optional(), direct: z.literal(true).optional() }).strict(),
+  z.object({ action: z.literal('create'), language: z.enum(['en', 'ar']).default('en') }).strict(),
   z.object({ action: z.literal('status'), paymentId: z.string().uuid(), orderId: geideaGuid.optional(), recover: z.boolean().optional() }).strict(),
 ]);
 
@@ -44,18 +40,6 @@ const baseHandler: Handler = async (event) => {
     }
     const parsed = schema.safeParse(body);
     if (!parsed.success) throw new GeideaError(400, 'payment/invalid-request', 'Invalid payment request');
-    const testerHash = process.env.GEIDEA_WALLET_TEST_USER_HASH ?? '89880323485f93f45c529bfc82f2d71f75000a1dc6a010c81f2f7b8cbc53d7cd';
-    const walletTester = createHash('sha256').update(user.id).digest('hex') === testerHash;
-    if (parsed.data.action === 'wallet-access') {
-      return { statusCode: 200, headers, body: JSON.stringify(walletTester) };
-    }
-    if (parsed.data.action === 'create' && parsed.data.wallet && !walletTester) {
-      throw new GeideaError(403, 'payment/wallet-restricted', 'Wallet test is restricted');
-    }
-    if (parsed.data.action === 'initiate' || parsed.data.action === 'authenticate' || parsed.data.action === 'pay') {
-      trace = { stage: parsed.data.action, paymentId: parsed.data.paymentId };
-      return { statusCode: 200, headers, body: JSON.stringify(await directPayment(client, user.id, parsed.data)) };
-    }
     if (parsed.data.action === 'history') {
       const { data, error } = await client.from('credit_purchases').select('id,granted_at')
         .eq('user_id', user.id).eq('environment', 'live').not('granted_at', 'is', null)
@@ -93,8 +77,12 @@ const baseHandler: Handler = async (event) => {
         ({ data: payment, error } = await lookup());
         if (error || !payment) throw new GeideaError(503, 'payment/persistence-unavailable', 'Unable to read payment status');
       }
+      const balance = payment.environment === 'live' && payment.granted_at
+        ? await client.from('user_credits').select('credits_remaining').eq('email', user.email.toLowerCase()).maybeSingle()
+        : null;
       return { statusCode: 200, headers, body: JSON.stringify({ paymentId: payment.id, status: payment.status, orderId: payment.order_id,
         environment: payment.environment, creditsGranted: payment.environment === 'live' && Boolean(payment.granted_at),
+        ...(typeof balance?.data?.credits_remaining === 'number' && { accountBalance: balance.data.credits_remaining }),
         remainingCredits: payment.remaining_credits, refundedMinor: payment.refunded_minor,
         ...(noOrder ? { noOrder, sessionId: payment.session_id, expired: Date.now() - Date.parse(payment.updated_at) >= 16 * 60 * 1000 } : {}) }) };
     }
@@ -108,7 +96,7 @@ const baseHandler: Handler = async (event) => {
       id: paymentId, user_id: user.id, email: user.email, amount_minor: GEIDEA_PACK_PRICE_SAR * 100, currency: 'SAR', environment, status: 'created',
     });
     if (insertError) throw new GeideaError(503, 'payment/persistence-unavailable', 'Unable to save payment');
-    const sessionId = await createCheckoutSession(config, paymentId, parsed.data.language, { email: user.email, wallet: parsed.data.wallet, embedded: parsed.data.embedded, direct: parsed.data.direct });
+    const sessionId = await createCheckoutSession(config, paymentId, parsed.data.language, { email: user.email });
     const { data, error: updateError } = await client.from('credit_purchases')
       .update({ session_id: sessionId, status: 'pending', updated_at: new Date().toISOString() }).eq('id', paymentId).eq('status', 'created').select('id').single();
     if (updateError || !data) throw new GeideaError(503, 'payment/persistence-unavailable', 'Unable to save checkout session');
