@@ -6,7 +6,7 @@
       "description": "For tailoring your CV to more job ads. You get {{pack}} credits in addition to any free balance. Purchased credits never expire. There is no subscription or automatic renewal.",
       "free": "SAR 0 · {{free}} credits each month for eligible accounts",
       "costs": "Matching {{ai_match}} · Tailoring {{optimize}} · Interview questions {{interview_prep}} · Cover letter {{cover_letter}} · Vision 2030 analysis {{vision2030}} credits. Uploads and PDF exports are free.",
-      "cta": "Pay SAR {{price}}",
+      "cta": "Get {{pack}} credits",
       "subtitle": "Start free. Add credits whenever you need them.",
       "refundIntro": "This policy explains refunds for Watheq one-time credit packs. Your statutory rights remain unchanged.",
       "balanceSplit": "Free credits: {{free}}. Purchased credits: {{purchased}}."

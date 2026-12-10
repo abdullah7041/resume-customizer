@@ -120,6 +120,21 @@ describe('GEIDEA checkout endpoint', () => {
     } finally { log.mockRestore(); }
   });
 
+  it('returns the saved reference after a session timeout without retrying or granting credits', async () => {
+    vi.mocked(fetch).mockRejectedValue(new DOMException('Session timed out', 'TimeoutError'));
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const response = await invoke(checkout, { action: 'create', language: 'ar', embedded: true });
+      expect(response.statusCode).toBe(502);
+      expect(row).toMatchObject({ status: 'created', amount_minor: 2900 });
+      expect(row).not.toHaveProperty('session_id');
+      expect(JSON.parse(response.body).error).toMatchObject({ code: 'payment/provider-unavailable', paymentId: row?.id });
+      expect(log).toHaveBeenCalledWith('[PaymentCheckout]', expect.objectContaining({ paymentId: row?.id, upstreamFailure: 'timeout' }));
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(rpc).not.toHaveBeenCalled();
+    } finally { log.mockRestore(); }
+  });
+
   it('persists an owner-bound payment and returns only the hosted payment session', async () => {
     const response = await invoke(checkout);
     const body = JSON.parse(response.body!);
