@@ -10,6 +10,7 @@ export interface PaymentConfig {
 export interface PaymentCheckout {
   paymentId: string;
   sessionId: string;
+  checkoutUrl: string;
   environment: 'sandbox' | 'live';
 }
 
@@ -18,6 +19,7 @@ export interface PaymentStatus {
   status: 'created' | 'pending' | 'succeeded' | 'failed' | 'cancelled' | 'refunded';
   environment: 'sandbox' | 'live';
   creditsGranted: boolean;
+  accountBalance?: number;
   refundedMinor: number;
   sessionId?: string;
   noOrder?: boolean;

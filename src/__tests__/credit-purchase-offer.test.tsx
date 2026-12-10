@@ -30,7 +30,7 @@ describe('Credit purchase offer', () => {
   it('opens the credit pack and preserves the dismissal preference', () => {
     const onClose = vi.fn();
     render(<UpgradeModal isOpen onClose={onClose} dismissKey="watheq:test" />);
-    expect(screen.getByRole('link', { name: 'Buy 100 credits' })).toHaveAttribute('href', '/checkout?pack=extra-100&lang=en');
+    expect(screen.getByRole('link', { name: 'Pay SAR 29' })).toHaveAttribute('href', '/checkout?pack=extra-100&lang=en');
     expect(screen.getByText(/SAR\s29 total · one-time payment/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
     expect(onClose).toHaveBeenCalledOnce();
@@ -42,14 +42,14 @@ describe('Credit purchase offer', () => {
     render(<UpgradeModal isOpen onClose={vi.fn()} dismissKey="" />);
     expect(screen.getByText(/SAR\s29 total · one-time payment/)).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Credit purchases are currently unavailable.');
-    expect(screen.queryByRole('link', { name: 'Buy 100 credits' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Pay SAR 29' })).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
   it('offers checkout when an action exceeds the available credits', () => {
     const onConfirm = vi.fn();
     render(<ConfirmActionModal isOpen onClose={vi.fn()} onConfirm={onConfirm} feature="optimize" />);
-    expect(screen.getByRole('link', { name: 'Buy 100 credits' })).toHaveAttribute('href', '/checkout?pack=extra-100&lang=en');
+    expect(screen.getByRole('link', { name: 'Pay SAR 29' })).toHaveAttribute('href', '/checkout?pack=extra-100&lang=en');
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(onConfirm).not.toHaveBeenCalled();
   });

@@ -34,9 +34,8 @@ vi.mock('react-i18next', () => ({
         'pricing.page.heading': 'Tailor your CV for the jobs you want',
         'pricing.page.freeTitle': 'Free',
         'pricing.pack.free': 'SAR 0 · 20 credits each month for eligible accounts',
-        'pricing.page.continueLabel': 'Continue to checkout',
         'pricing.pack.price': '29 SAR · one-time payment',
-        'pricing.pack.cta': 'Buy 100 credits',
+        'pricing.pack.cta': 'Pay SAR 29',
         'pricing.checkout.disabled': 'Checkout is currently unavailable.',
         'landing.comparison.title': 'Compare proof, not just templates.',
         'landing.comparison.eyebrow': 'Workflow comparison',
@@ -129,7 +128,7 @@ describe('Landing pricing and comparison placement', () => {
     expect(screen.getByRole('heading', { name: '100 extra credits' })).toBeInTheDocument();
     expect(screen.getByText(/SAR 0 · 20 credits/)).toBeInTheDocument();
     expect(screen.getByText('29 SAR · one-time payment')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Continue to checkout' })).toHaveAttribute('href', '/checkout?pack=extra-100&lang=en');
+    expect(screen.getByRole('link', { name: 'Pay SAR 29' })).toHaveAttribute('href', '/checkout?pack=extra-100&lang=en');
     expect(screen.queryByText('Native Arabic Support')).not.toBeInTheDocument();
     expect(screen.queryByText('Professional Templates')).not.toBeInTheDocument();
     expect(screen.queryByText(RegExp(['Generic', 'Tool', 'A'].join(' '), 'i'))).not.toBeInTheDocument();
@@ -142,7 +141,7 @@ describe('Landing pricing and comparison placement', () => {
     expect(screen.getByText('29 SAR · one-time payment')).toBeInTheDocument();
     expect(screen.getByText('Checkout is currently unavailable.')).toBeInTheDocument();
     expect(screen.queryByText(/waitlist|month · planned/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Continue to checkout' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Pay SAR 29' })).not.toBeInTheDocument();
   });
 
   it('lets visitors compare a weak sample with an optimized proof-led version', () => {

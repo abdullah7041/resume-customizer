@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 const API_ORIGIN = 'https://api.ksamerchant.geidea.net';
 export const GEIDEA_TEST_AMOUNT = 1;
-import { PACK_PRICE_SAR as GEIDEA_PACK_PRICE_SAR, PACK_CREDITS as GEIDEA_PACK_CREDITS } from '../../src/lib/pricing/offer.js';
+import { checkoutUrl, PACK_PRICE_SAR as GEIDEA_PACK_PRICE_SAR, PACK_CREDITS as GEIDEA_PACK_CREDITS } from '../../src/lib/pricing/offer.js';
 export { GEIDEA_PACK_PRICE_SAR, GEIDEA_PACK_CREDITS };
 export const geideaGuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 export type PaymentEnvironment = 'sandbox' | 'live';
@@ -19,8 +19,15 @@ const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-
 const configSchema = z.object({ publicKey: uuid, apiPassword: z.string().min(1), siteUrl: z.url() });
 export type GeideaConfig = z.infer<typeof configSchema>;
 
+// Provider messages may contain card data. Retain only documented numeric status codes.
+const providerCode = z.string().regex(/^\d{3}(?:\.\d{3})?$/);
+export function providerCodes(body: unknown) {
+  return z.object({ responseCode: providerCode, detailedResponseCode: providerCode.optional() })
+    .safeParse(body).data;
+}
+
 export class GeideaError extends Error {
-  constructor(public status: number, public code: string, message: string) {
+  constructor(public status: number, public code: string, message: string, public provider?: ReturnType<typeof providerCodes>) {
     super(message);
     this.name = 'GeideaError';
   }
@@ -56,15 +63,19 @@ export async function geideaRequest(config: GeideaConfig, path: string, body?: u
       signal: AbortSignal.timeout(8000),
       redirect: 'error',
     });
-    if (!response.ok) throw new Error('Provider response failed');
+    if (!response.ok) {
+      throw new GeideaError(502, 'payment/provider-unavailable', 'GEIDEA request failed',
+        providerCodes(await response.json().catch(() => null)));
+    }
     return await response.json();
-  } catch {
+  } catch (error) {
+    if (error instanceof GeideaError) throw error;
     throw new GeideaError(502, 'payment/provider-unavailable', 'GEIDEA request failed');
   }
 }
 
 const successCodes = { responseCode: z.literal('000'), detailedResponseCode: z.literal('000') };
-export async function createCheckoutSession(config: GeideaConfig, reference: string, language: 'ar' | 'en', customerPack?: { email: string; wallet?: 'apple-pay'; embedded?: boolean; direct?: boolean }) {
+export async function createCheckoutSession(config: GeideaConfig, reference: string, language: 'ar' | 'en', customerPack?: { email: string }) {
   uuid.parse(reference);
   const amount = customerPack ? GEIDEA_PACK_PRICE_SAR : GEIDEA_TEST_AMOUNT;
   const timestamp = new Date().toISOString();
@@ -75,24 +86,16 @@ export async function createCheckoutSession(config: GeideaConfig, reference: str
     merchantReferenceId: reference,
     signature: signature(config, `${config.publicKey}${amount.toFixed(2)}SAR${reference}${timestamp}`),
     callbackUrl: `${config.siteUrl}/.netlify/functions/${customerPack ? 'payment-webhook' : 'geidea-webhook'}`,
-    ...(customerPack?.wallet ? {
-      expressCheckouts: [{ wallet: customerPack.wallet, label: 'Apple Pay' }],
-    } : customerPack?.direct ? {
-      returnUrl: `${config.siteUrl}/.netlify/functions/payment-bank-return?payment=${reference}&`,
-    } : customerPack?.embedded ? {
-      appearance: {
-        styles: { hppProfile: 'compressed', headerColor: '#064e3b' },
-      },
-    } : {
-      returnUrl: `${config.siteUrl}/${customerPack ? 'checkout' : 'dev/payments'}?payment=${reference}`,
-    }),
+    returnUrl: customerPack
+      ? `${config.siteUrl}${checkoutUrl(language)}&payment=${reference}&`
+      : `${config.siteUrl}/dev/payments?payment=${reference}`,
     paymentOperation: 'Pay',
     cardOnFile: false,
     language,
     ...(customerPack ? { customer: { email: customerPack.email } } : {}),
   });
   const parsed = z.object({ ...successCodes, session: z.object({ id: uuid }) }).safeParse(result);
-  if (!parsed.success) throw new GeideaError(502, 'payment/session-failed', 'Unable to create checkout session');
+  if (!parsed.success) throw new GeideaError(502, 'payment/session-failed', 'Unable to create checkout session', providerCodes(result));
   return parsed.data.session.id;
 }
 
