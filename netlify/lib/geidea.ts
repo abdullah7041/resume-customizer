@@ -27,7 +27,8 @@ export function providerCodes(body: unknown) {
 }
 
 export class GeideaError extends Error {
-  constructor(public status: number, public code: string, message: string, public provider?: ReturnType<typeof providerCodes>) {
+  constructor(public status: number, public code: string, message: string, public provider?: ReturnType<typeof providerCodes>,
+    public upstream?: { upstreamStatus: number } | { upstreamFailure: 'timeout' | 'transport' }) {
     super(message);
     this.name = 'GeideaError';
   }
@@ -65,17 +66,18 @@ export async function geideaRequest(config: GeideaConfig, path: string, body?: u
     });
     if (!response.ok) {
       throw new GeideaError(502, 'payment/provider-unavailable', 'GEIDEA request failed',
-        providerCodes(await response.json().catch(() => null)));
+        providerCodes(await response.json().catch(() => null)), { upstreamStatus: response.status });
     }
     return await response.json();
   } catch (error) {
     if (error instanceof GeideaError) throw error;
-    throw new GeideaError(502, 'payment/provider-unavailable', 'GEIDEA request failed');
+    const timeout = error instanceof Error && error.name === 'TimeoutError';
+    throw new GeideaError(502, 'payment/provider-unavailable', 'GEIDEA request failed', undefined, { upstreamFailure: timeout ? 'timeout' : 'transport' });
   }
 }
 
 const successCodes = { responseCode: z.literal('000'), detailedResponseCode: z.literal('000') };
-export async function createCheckoutSession(config: GeideaConfig, reference: string, language: 'ar' | 'en', customerPack?: { email: string }) {
+export async function createCheckoutSession(config: GeideaConfig, reference: string, language: 'ar' | 'en', customerPack?: { email: string; embedded?: boolean }) {
   uuid.parse(reference);
   const amount = customerPack ? GEIDEA_PACK_PRICE_SAR : GEIDEA_TEST_AMOUNT;
   const timestamp = new Date().toISOString();
@@ -86,9 +88,13 @@ export async function createCheckoutSession(config: GeideaConfig, reference: str
     merchantReferenceId: reference,
     signature: signature(config, `${config.publicKey}${amount.toFixed(2)}SAR${reference}${timestamp}`),
     callbackUrl: `${config.siteUrl}/.netlify/functions/${customerPack ? 'payment-webhook' : 'geidea-webhook'}`,
-    returnUrl: customerPack
-      ? `${config.siteUrl}${checkoutUrl(language)}&payment=${reference}&`
-      : `${config.siteUrl}/dev/payments?payment=${reference}`,
+    ...(customerPack?.embedded ? {
+      appearance: { styles: { hppProfile: 'compressed', headerColor: '#064e3b' } },
+    } : {
+      returnUrl: customerPack
+        ? `${config.siteUrl}${checkoutUrl(language)}&payment=${reference}&`
+        : `${config.siteUrl}/dev/payments?payment=${reference}`,
+    }),
     paymentOperation: 'Pay',
     cardOnFile: false,
     language,

@@ -1,10 +1,11 @@
 import { StrictMode } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { auth, config, createPayment, readPaymentStatus, refetch } = vi.hoisted(() => ({
-  auth: vi.fn(), config: vi.fn(), createPayment: vi.fn(), readPaymentStatus: vi.fn(), refetch: vi.fn(),
+const { sdk, auth, config, createPayment, readPaymentStatus, refetch } = vi.hoisted(() => ({
+  sdk: vi.fn(), auth: vi.fn(), config: vi.fn(), createPayment: vi.fn(), readPaymentStatus: vi.fn(), refetch: vi.fn(),
 }));
+vi.mock('@/services/geideaCheckout', () => ({ loadGeideaCheckout: sdk }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: auth }));
 vi.mock('@/hooks/usePaymentConfig', () => ({ usePaymentConfig: config }));
 vi.mock('@/hooks/useUserCredits', () => ({ useUserCredits: () => ({ refetch }) }));
@@ -50,18 +51,52 @@ describe('customer checkout', () => {
     await expect(service.createPayment('ar')).rejects.toThrow();
   });
 
-  it('opens the hosted session once and saves the reference before leaving', async () => {
-    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
-    const checkoutUrl = 'https://www.ksamerchant.geidea.net/hpp/checkout/?' + paymentId;
-    createPayment.mockResolvedValue({ paymentId, sessionId: paymentId, environment: 'sandbox', checkoutUrl });
-    try {
-      render(<StrictMode><CheckoutPage /></StrictMode>);
-      await waitFor(() => expect(assign).toHaveBeenCalledWith(checkoutUrl));
-      expect(createPayment).toHaveBeenCalledTimes(1);
-      expect(createPayment).toHaveBeenCalledWith('en');
-      expect(location.search).toContain('payment=' + paymentId);
-      expect(document.querySelector('input, iframe')).toBeNull();
-    } finally { assign.mockRestore(); }
+  it.each(['success', 'cancel', 'error'] as const)('embeds one hosted form and verifies the %s callback', async outcome => {
+    const session = { paymentId, sessionId: paymentId, environment: 'sandbox', checkoutUrl: 'https://www.ksamerchant.geidea.net/hpp/checkout/?' + paymentId };
+    createPayment.mockResolvedValue(session);
+    let finish!: (data: unknown) => void;
+    sdk.mockResolvedValue(class {
+      constructor(success: typeof finish, error: typeof finish, cancel: typeof finish) { finish = { success, error, cancel }[outcome]; }
+      startPayment(id: string, options: null, container: string) {
+        expect(id).toBe(paymentId);
+        window.setTimeout(() => document.getElementById(container)?.append(document.createElement('iframe')), 0);
+      }
+    });
+    readPaymentStatus.mockResolvedValue({ ...pending, noOrder: true });
+    render(<StrictMode><CheckoutPage /></StrictMode>);
+    expect(await screen.findByTitle('Secure payment')).toBeVisible();
+    expect(document.querySelectorAll('iframe')).toHaveLength(1);
+    expect(document.querySelector('main input')).toBeNull();
+    expect(document.querySelector('picture source')).toBeTruthy();
+    expect(location.search).toContain('payment=' + paymentId);
+    expect(createPayment).toHaveBeenCalledTimes(1);
+    act(() => finish({ orderId: paymentId }));
+    await waitFor(() => expect(readPaymentStatus).toHaveBeenCalledWith(paymentId, paymentId, expect.any(AbortSignal)));
+    expect(document.querySelector('iframe')).toBeNull();
+    expect(screen.queryByText(successMessage)).toBeNull();
+    expect(createPayment).toHaveBeenCalledTimes(1);
+  });
+
+  it('reopens an unpaid hosted session after refresh without creating a purchase', async () => {
+    window.history.replaceState({ watheqPayment: { ownerId: 'user', paymentId, method: 'hosted' } }, '', '/checkout?payment=' + paymentId);
+    readPaymentStatus.mockResolvedValue({ ...pending, noOrder: true, sessionId: paymentId });
+    sdk.mockResolvedValue(class {
+      startPayment(id: string, _options: null, container: string) {
+        expect(id).toBe(paymentId);
+        document.getElementById(container)!.append(document.createElement('iframe'));
+      }
+    });
+    render(<CheckoutPage />);
+    expect(await screen.findByTitle('Secure payment')).toBeVisible();
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
+  it('shows the purchase reference on session creation failure without opening a form', async () => {
+    createPayment.mockRejectedValue(new PaymentRequestError(502, 'payment/provider-unavailable', 'fixture failure', paymentId));
+    render(<CheckoutPage />);
+    expect(await screen.findByText(/Geidea checkout could not start/)).toBeVisible();
+    expect(screen.getByText(paymentId)).toBeVisible();
+    expect(document.querySelector('iframe')).toBeNull();
   });
 
   it('reconciles a legacy wallet payment after reload without starting a purchase', async () => {
@@ -127,7 +162,7 @@ describe('customer checkout', () => {
     render(<CheckoutPage />);
     expect(auth().signInWithGoogle).toHaveBeenCalledTimes(1);
     expect(sessionStorage.getItem('watheq:checkoutReturn')).toBe('?pack=extra-100&lang=en');
-    expect(screen.queryByText(/Total to pay/)).toBeNull();
+    expect(screen.getByText(/Total to pay/)).toBeVisible();
     expect(createPayment).not.toHaveBeenCalled();
   });
 
