@@ -12,7 +12,7 @@ const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store
 const fields = 'id,status,order_id,session_id,environment,remaining_credits,granted_at,refunded_minor,updated_at';
 const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('history') }).strict(),
-  z.object({ action: z.literal('create'), language: z.enum(['en', 'ar']).default('en') }).strict(),
+  z.object({ action: z.literal('create'), embedded: z.literal(true).optional(), language: z.enum(['en', 'ar']).default('en') }).strict(),
   z.object({ action: z.literal('status'), paymentId: z.string().uuid(), orderId: geideaGuid.optional(), recover: z.boolean().optional() }).strict(),
 ]);
 
@@ -96,14 +96,14 @@ const baseHandler: Handler = async (event) => {
       id: paymentId, user_id: user.id, email: user.email, amount_minor: GEIDEA_PACK_PRICE_SAR * 100, currency: 'SAR', environment, status: 'created',
     });
     if (insertError) throw new GeideaError(503, 'payment/persistence-unavailable', 'Unable to save payment');
-    const sessionId = await createCheckoutSession(config, paymentId, parsed.data.language, { email: user.email });
+    const sessionId = await createCheckoutSession(config, paymentId, parsed.data.language, { email: user.email, embedded: parsed.data.embedded });
     const { data, error: updateError } = await client.from('credit_purchases')
       .update({ session_id: sessionId, status: 'pending', updated_at: new Date().toISOString() }).eq('id', paymentId).eq('status', 'created').select('id').single();
     if (updateError || !data) throw new GeideaError(503, 'payment/persistence-unavailable', 'Unable to save checkout session');
     return { statusCode: 200, headers, body: JSON.stringify({ paymentId, sessionId, checkoutUrl: `${GEIDEA_CHECKOUT_ORIGIN}/hpp/checkout/?${sessionId}`, environment }) };
   } catch (error) {
     const failure = error instanceof GeideaError ? error : new GeideaError(500, 'payment/internal-error', 'Unable to process payment request');
-    console.warn('[PaymentCheckout]', { ...trace, status: failure.status, code: failure.code, ...failure.provider });
+    console.warn('[PaymentCheckout]', { ...trace, status: failure.status, code: failure.code, ...failure.provider, ...failure.upstream });
     return { statusCode: failure.status, headers, body: JSON.stringify({ error: { status: failure.status, code: failure.code, message: failure.message, ...(trace?.paymentId && { paymentId: trace.paymentId }) } }) };
   }
 };

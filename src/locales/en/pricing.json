@@ -47,7 +47,9 @@
       "reference": "Payment reference",
       "paid": "Paid SAR {{price}}",
       "resumeHosted": "Continue this payment with Geidea",
-      "verifyEmail": "Verify your account email before paying."
+      "verifyEmail": "Verify your account email before paying.",
+      "sessionUnavailable": "Geidea checkout could not start. Try again or contact support with your payment reference.",
+      "formUnavailable": "The Geidea payment form could not load. Try reopening it."
     },
     "title": "Pricing",
     "subtitle": "Start free. Add credits whenever you need them.",

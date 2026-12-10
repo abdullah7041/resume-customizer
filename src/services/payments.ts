@@ -75,7 +75,7 @@ export async function readPurchaseHistory(signal: AbortSignal) {
 }
 
 export async function createPayment(language: 'ar' | 'en'): Promise<PaymentCheckout> {
-  return checkoutSchema.parse(await paymentRequest({ action: 'create', language }));
+  return checkoutSchema.parse(await paymentRequest({ action: 'create', language, embedded: true }));
 }
 
 export async function readPaymentStatus(paymentId: string, orderId?: string, signal?: AbortSignal): Promise<PaymentStatus> {

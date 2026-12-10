@@ -61,7 +61,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('GEIDEA checkout endpoint', () => {
-  it.each([{action:'initiate'}, {action:'authenticate'}, {action:'pay'}, {action:'create', direct:true}, {action:'create', wallet:'apple-pay'}, {action:'create', embedded:true}])('rejects obsolete payment modes before contacting Geidea: %j', async request => {
+  it.each([{action:'initiate'}, {action:'authenticate'}, {action:'pay'}, {action:'create', direct:true}, {action:'create', wallet:'apple-pay'}, {action:'create', embedded:'true'}])('rejects obsolete payment modes before contacting Geidea: %j', async request => {
     expect((await invoke(checkout, request)).statusCode).toBe(400);
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -92,6 +92,15 @@ describe('GEIDEA checkout endpoint', () => {
     expect((await invoke(checkout, body)).statusCode).toBe(400);
     expect(row).toBeNull();
   });
+  it('creates an embedded Arabic SAR 29 session with the verified callback and no top-level redirect', async () => {
+    expect((await invoke(checkout, { action: 'create', language: 'ar', embedded: true })).statusCode).toBe(200);
+    const sent = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
+    expect(sent).toMatchObject({ amount: 29, currency: 'SAR', language: 'ar', paymentOperation: 'Pay', cardOnFile: false,
+      appearance: { styles: { hppProfile: 'compressed' } }, callbackUrl: 'https://watheq.example/.netlify/functions/payment-webhook' });
+    expect(sent).not.toHaveProperty('returnUrl');
+    expect(sent).not.toHaveProperty('paymentMethod');
+  });
+
   it('keeps Arabic on the hosted session and the Watheq receipt', async () => {
     expect((await invoke(checkout, { action: 'create', language: 'ar' })).statusCode).toBe(200);
     const sent = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
