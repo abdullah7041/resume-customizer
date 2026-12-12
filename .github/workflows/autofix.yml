@@ -21,9 +21,10 @@ env:
   LOCATION: ${{ inputs.location }}
 jobs:
   claim:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.repository == 'abdullah7041/resume-customizer'
     runs-on: ubuntu-latest
-    permissions: {contents: write, pull-requests: read}
+    environment: autofix
+    permissions: {contents: write, pull-requests: read, actions: read}
     outputs:
       new: ${{ steps.claim.outputs.new }}
       known: ${{ steps.revision.outputs.known }}
@@ -32,33 +33,56 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {ref: main, fetch-depth: 0, persist-credentials: false}
+      - id: preview
+        run: python3 scripts/autofix/incident.py preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOFIX_SENTRY_PROJECT: ${{ vars.AUTOFIX_SENTRY_PROJECT }}
+          AUTOFIX_RESET_AFTER_RUN: ${{ vars.AUTOFIX_RESET_AFTER_RUN }}
+      - name: Record the dispatch while spending is paused
+        if: steps.preview.outputs.new == 'true' && vars.AUTOFIX_REPAIR_ENABLED != 'true'
+        run: echo 'dispatch_accepted_repair_paused' >> "$GITHUB_STEP_SUMMARY"
+      - id: revision
+        if: steps.preview.outputs.new == 'true' && vars.AUTOFIX_REPAIR_ENABLED == 'true'
+        run: |
+          base=$(git rev-parse HEAD)
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          if [[ "$base" != "$GITHUB_SHA" ]] || ! git merge-base --is-ancestor "$RELEASE" HEAD; then
+            echo 'unknown_release_or_stale' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "known=true" >> "$GITHUB_OUTPUT"
+      - id: policy
+        if: steps.revision.outputs.known == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/autofix/policy.py
+          echo "protected=true" >> "$GITHUB_OUTPUT"
+      - name: Confirm readiness before recording a claim
+        if: steps.policy.outputs.protected == 'true'
+        env:
+          ORIGIN: ${{ vars.AUTOFIX_PRODUCTION_ORIGIN }}
+          PROBE: ${{ secrets.AUTOFIX_PROBE_TOKEN }}
+        run: node scripts/autofix/check-enabled.mjs
+      - id: budget
+        if: steps.policy.outputs.protected == 'true'
+        run: python3 scripts/autofix/incident.py budget
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.AUTOFIX_OPENROUTER_KEY }}
+      - name: Record a budget refusal without consuming a claim
+        if: steps.budget.outputs.status != '' && steps.budget.outputs.status != 'ready'
+        run: echo "${{ steps.budget.outputs.status }}" >> "$GITHUB_STEP_SUMMARY"
       - id: claim
+        if: steps.budget.outputs.status == 'ready'
         run: python3 scripts/autofix/incident.py claim
         env:
           GH_TOKEN: ${{ github.token }}
           AUTOFIX_SENTRY_PROJECT: ${{ vars.AUTOFIX_SENTRY_PROJECT }}
           AUTOFIX_RESET_AFTER_RUN: ${{ vars.AUTOFIX_RESET_AFTER_RUN }}
-      - id: policy
-        if: steps.claim.outputs.new == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          rules=$(gh api "repos/$GITHUB_REPOSITORY/rules/branches/main")
-          if jq -e 'any(.[]; .type == "pull_request")' <<< "$rules"; then
-            echo 'protected=true' >> "$GITHUB_OUTPUT"
-          fi
-      - id: revision
-        if: steps.claim.outputs.new == 'true'
-        run: |
-          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          if [[ "$RELEASE" != unknown ]] && git merge-base --is-ancestor "$RELEASE" HEAD; then
-            echo 'known=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'known=false' >> "$GITHUB_OUTPUT"
-          fi
   repair:
     needs: claim
-    if: needs.claim.outputs.new == 'true' && needs.claim.outputs.known == 'true' && needs.claim.outputs.protected == 'true'
+    if: vars.AUTOFIX_REPAIR_ENABLED == 'true' && vars.AUTOFIX_ENABLED == 'true' && github.run_attempt == 1 && needs.claim.outputs.new == 'true' && needs.claim.outputs.known == 'true' && needs.claim.outputs.protected == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: autofix
@@ -84,7 +108,7 @@ jobs:
         env:
           OPENROUTER_API_KEY: ${{ secrets.AUTOFIX_OPENROUTER_KEY }}
       - id: remaining
-        if: always() && steps.budget.outputs.status == 'ready' && steps.agent.outputs.status != 'candidate'
+        if: always() && steps.budget.outputs.status == 'ready'
         run: python3 scripts/autofix/incident.py budget
         env:
           OPENROUTER_API_KEY: ${{ secrets.AUTOFIX_OPENROUTER_KEY }}
@@ -97,8 +121,11 @@ jobs:
         run: |
           status=${RESULT:-unverified}
           if [[ "$BEFORE" != ready ]]; then status=${BEFORE:-unverified}; fi
-          if [[ "$AFTER" == budget_exhausted ]]; then status=budget_exhausted; fi
+          if [[ "$BEFORE" == ready && "$AFTER" != ready && "$AFTER" != budget_exhausted ]]; then status=budget_unconfirmed; fi
           echo "status=$status" >> "$GITHUB_OUTPUT"
+      - name: Reject incomplete repair executions
+        if: steps.final.outputs.status == 'unverified'
+        run: exit 1
       - uses: actions/upload-artifact@v4
         if: steps.final.outputs.status == 'candidate'
         with:
@@ -113,6 +140,7 @@ jobs:
     timeout-minutes: 45
     outputs:
       evidence: ${{ steps.verify.outputs.evidence }}
+      digest: ${{ steps.verify.outputs.digest }}
     permissions: {contents: read}
     steps:
       - uses: actions/checkout@v4
@@ -124,7 +152,7 @@ jobs:
         env:
           BASE_SHA: ${{ needs.claim.outputs.base }}
   publish:
-    if: vars.AUTOFIX_ENABLED == 'true'
+    if: vars.AUTOFIX_ENABLED == 'true' && vars.AUTOFIX_REPAIR_ENABLED == 'true'
     needs: [claim, repair, verify]
     runs-on: ubuntu-latest
     environment: autofix
@@ -142,15 +170,26 @@ jobs:
           ORIGIN: ${{ vars.AUTOFIX_PRODUCTION_ORIGIN }}
           PROBE: ${{ secrets.AUTOFIX_PROBE_TOKEN }}
         run: node scripts/autofix/check-enabled.mjs
+      - name: Issue a repository-scoped publisher token
+        id: publisher
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.AUTOFIX_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOFIX_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
       - id: publish
-        run: bash scripts/autofix/publish.sh
+        run: |
+          python3 scripts/autofix/policy.py
+          bash scripts/autofix/publish.sh
         env:
-          GH_TOKEN: ${{ secrets.AUTOFIX_PR_TOKEN }}
+          GH_TOKEN: ${{ steps.publisher.outputs.token }}
+          VERIFY_DIGEST: ${{ needs.verify.outputs.digest }}
           VERIFY_EVIDENCE: ${{ needs.verify.outputs.evidence }}
           BASE_SHA: ${{ needs.claim.outputs.base }}
   report:
     needs: [claim, repair, verify, publish]
-    if: always() && (needs.claim.outputs.new == 'true' || needs.claim.result == 'failure')
+    if: always() && needs.claim.outputs.new == 'true'
     runs-on: ubuntu-latest
     environment: autofix
     permissions: {contents: write}
