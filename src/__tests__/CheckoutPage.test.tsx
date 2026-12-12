@@ -64,7 +64,7 @@ describe('customer checkout', () => {
     });
     readPaymentStatus.mockResolvedValue({ ...pending, noOrder: true });
     render(<StrictMode><CheckoutPage /></StrictMode>);
-    expect(await screen.findByTitle('Secure payment')).toBeVisible();
+    expect(await screen.findByTitle('Secure payment with Watheq')).toBeVisible();
     expect(document.querySelectorAll('iframe')).toHaveLength(1);
     expect(document.querySelector('main input')).toBeNull();
     expect(document.querySelector('picture source')).toBeTruthy();
@@ -87,7 +87,7 @@ describe('customer checkout', () => {
       }
     });
     render(<CheckoutPage />);
-    expect(await screen.findByTitle('Secure payment')).toBeVisible();
+    expect(await screen.findByTitle('Secure payment with Watheq')).toBeVisible();
     expect(createPayment).not.toHaveBeenCalled();
   });
 

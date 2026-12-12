@@ -34,7 +34,7 @@
       "back": "Back to Watheq",
       "summary": "{{pack}} extra credits · Total to pay · SAR {{price}}",
       "packNote": "One-time payment. Purchased credits never expire. No subscription or automatic renewal.",
-      "formTitle": "Secure payment",
+      "formTitle": "Secure payment with Watheq",
       "signInError": "Could not sign you in. Please try again.",
       "expired": "Your checkout session expired.",
       "pendingLonger": "Your payment is taking longer to confirm. This page updates automatically. Contact support if you need help.",
