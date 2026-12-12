@@ -59,7 +59,8 @@ describe('customer checkout', () => {
       constructor(success: typeof finish, error: typeof finish, cancel: typeof finish) { finish = { success, error, cancel }[outcome]; }
       startPayment(id: string, options: null, container: string) {
         expect(id).toBe(paymentId);
-        window.setTimeout(() => document.getElementById(container)?.append(document.createElement('iframe')), 0);
+        // Insert after startPayment returns, before happy-dom can collect its weak observer callback.
+        queueMicrotask(() => document.getElementById(container)?.append(document.createElement('iframe')));
       }
     });
     readPaymentStatus.mockResolvedValue({ ...pending, noOrder: true });

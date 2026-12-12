@@ -92,14 +92,14 @@ describe('GEIDEA checkout endpoint', () => {
     expect((await invoke(checkout, body)).statusCode).toBe(400);
     expect(row).toBeNull();
   });
-  it.each([['ar', 'واثق'], ['en', 'Watheq']])('brands the %s embedded session without a merchant banner', async (language, name) => {
+  it.each(['ar', 'en'])('uses the accepted Latin merchant name on the %s drop-in form', async language => {
     expect((await invoke(checkout, { action: 'create', language, embedded: true })).statusCode).toBe(200);
     const sent = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
     expect(sent).toMatchObject({
       amount: 29, currency: 'SAR', language, paymentOperation: 'Pay', cardOnFile: false,
       appearance: {
         uiMode: 'dropin',
-        merchant: { name },
+        merchant: { name: 'Watheq' },
         styles: { hppProfile: 'compressed', hideGeideaLogo: true },
       },
       callbackUrl: 'https://watheq.example/.netlify/functions/payment-webhook',
@@ -113,7 +113,7 @@ describe('GEIDEA checkout endpoint', () => {
     const sent = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
     const url = new URL(sent.returnUrl);
     expect(sent.language).toBe('ar');
-    expect(sent.appearance.merchant.name).toBe('واثق');
+    expect(sent.appearance.merchant.name).toBe('Watheq');
     expect(sent.appearance.uiMode).toBeUndefined();
     expect(Object.fromEntries(url.searchParams)).toEqual({ pack: 'extra-100', lang: 'ar', payment: row?.id });
   });

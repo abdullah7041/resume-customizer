@@ -90,7 +90,8 @@ export async function createCheckoutSession(config: GeideaConfig, reference: str
     callbackUrl: `${config.siteUrl}/.netlify/functions/${customerPack ? 'payment-webhook' : 'geidea-webhook'}`,
     ...(customerPack && {
       appearance: {
-        merchant: { name: language === 'ar' ? 'واثق' : 'Watheq' },
+        // Geidea rejects واثق with 110/045 even on Arabic sessions. The page heading stays localized.
+        merchant: { name: 'Watheq' },
         // Watheq supplies the heading above the iframe. Drop-in omits the merchant banner.
         ...(customerPack.embedded && { uiMode: 'dropin' }),
         styles: { hppProfile: 'compressed', headerColor: '#064e3b', hideGeideaLogo: true },

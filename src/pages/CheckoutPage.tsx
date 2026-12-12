@@ -288,7 +288,7 @@ export default function CheckoutPage() {
       <div className="grid w-full min-w-0 max-w-lg gap-4 rounded-2xl p-1 sm:p-3 md:max-w-6xl md:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] md:items-center md:gap-12 md:bg-transparent md:p-0 md:shadow-none">
         <section className="min-w-0 space-y-2 px-2 text-white md:space-y-4">
           <p className="text-xl font-bold md:text-3xl">{t('common.appName')}</p>
-          <h1 className="text-2xl font-bold md:text-4xl">{t('pricing.checkout.summary', values)}</h1>
+          <h1 className="text-2xl font-bold text-white md:text-4xl">{t('pricing.checkout.summary', values)}</h1>
           <p>{t('pricing.checkout.packNote')}</p>
         </section>
         <section className="min-w-0 space-y-4 rounded-2xl bg-surface-strong p-4 shadow-xl sm:p-6">
