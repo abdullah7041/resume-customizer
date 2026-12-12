@@ -34,14 +34,15 @@ export function ConfirmActionModal({
   isLoading = false,
   isFree = false,
 }: ConfirmActionModalProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { credits } = useUserCredits();
   const currentCredits = credits?.remaining || 0;
   const cost = isFree ? 0 : FEATURE_COSTS[feature];
   const canProceed = isFree || currentCredits >= cost;
-  const featureLabel = FEATURE_LABELS[feature];
-
   if (!isOpen) return null;
+
+  const featureLabel = t('credits.usage.features.' + feature, FEATURE_LABELS[feature]);
+  const format = new Intl.NumberFormat(i18n.language === 'ar' ? 'ar-SA-u-nu-arab' : 'en').format;
 
   const handleConfirm = async () => {
     try {
@@ -94,11 +95,8 @@ export function ConfirmActionModal({
         {/* Content */}
         <div className="space-y-4">
           <div className={cn(glass.card, 'p-4')}>
-            <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">
-              {featureLabel}
-            </p>
             <p className="text-gray-800 dark:text-gray-300">
-              {isFree ? t('credits.confirm.freeMessage', 'Your first re-check for this job is free.') : t('credits.confirm.message', { cost })}
+              {isFree ? t('credits.confirm.freeMessage', 'Your first re-check for this job is free.') : t('credits.confirm.message', { action: featureLabel, cost: format(cost), balance: format(currentCredits) })}
             </p>
           </div>
 
@@ -106,13 +104,13 @@ export function ConfirmActionModal({
             <div className="flex items-center justify-between text-sm">
               <span className="text-gray-600 dark:text-gray-400">
                 {t('credits.confirm.current', {
-                  remaining: currentCredits,
-                  total: credits?.total ?? 15,
+                  remaining: format(currentCredits),
+                  total: format(credits?.total ?? 0),
                 })}
               </span>
               {canProceed && (
                 <span className="text-emerald-400 font-medium">
-                  → {currentCredits - cost} {t('credits.remaining')}
+                  → {format(currentCredits - cost)} {t('credits.remaining')}
                 </span>
               )}
             </div>
@@ -131,8 +129,8 @@ export function ConfirmActionModal({
                 <AlertTriangle className="w-5 h-5 text-red-400 mt-0.5 flex-shrink-0" />
                 <p className="text-sm text-red-400">
                   {t('credits.confirm.insufficient', {
-                    required: cost,
-                    available: currentCredits,
+                    required: format(cost),
+                    available: format(currentCredits),
                   })}
                 </p>
               </div>
@@ -159,7 +157,7 @@ export function ConfirmActionModal({
                 isLoading={isLoading}
                 className="flex-1"
               >
-                {isFree ? t('credits.confirm.continueFree', 'Continue (free)') : t('credits.confirm.continue', { cost })}
+                {isFree ? t('credits.confirm.continueFree', 'Continue (free)') : t('credits.confirm.continue', { cost: format(cost) })}
               </GlassButton>
             )}
           </div>

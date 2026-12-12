@@ -1,0 +1,136 @@
+@font-face { font-family: "Thmanyah Sans UI"; src: url("/fonts/thmanyah/Ej0k3h4Mi5O7TSo2w2JaDCPRgvo.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Thmanyah Sans UI"; src: url("/fonts/thmanyah/3XGelYpTgxSxBXN4Oieg9Dt3bc.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "Thmanyah Sans UI"; src: url("/fonts/thmanyah/JUv6rms2ye2kYL3UI3O9YyExQcQ.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+:root:has(.pricing-page) { color-scheme: light dark; }
+.dark .pricing-sheet { color-scheme: dark; }
+.pricing-page, .pricing-sheet {
+  background: light-dark(#f4f6f2, var(--mj-bg, #131610));
+  color: light-dark(#14251d, var(--mj-ink, #f2efe7));
+  font: 1rem/1.65 system-ui, "Segoe UI", sans-serif;
+  text-align: start;
+}
+.pricing-page { margin: 0; overflow-x: clip; }
+.pricing-page .pricing-sheet { background: transparent; padding-top: 0; }
+.pricing-page nav { position: relative; z-index: 1; text-shadow: 0 1px 4px #10251e; }
+.pricing-page nav div { display: flex; flex-wrap: wrap; }
+.pricing-page .pricing-sheet header {
+  position: relative;
+  isolation: isolate;
+  max-width: none;
+  color: white;
+  padding-block: clamp(44px, 7vw, 84px) 36px;
+  margin-bottom: 0;
+}
+.pricing-page .pricing-sheet header::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -170px calc(50% - 50vw) -96px;
+  background: linear-gradient(90deg, rgb(3 32 26 / 94%), rgb(4 38 33 / 78%) 48%, rgb(5 36 32 / 35%)),
+    #103a32 url("/hero/kafdh-hero-desktop-1920x1080.avif") center 54% / cover no-repeat;
+}
+.pricing-page:dir(rtl) .pricing-sheet header::before {
+  background-image: linear-gradient(270deg, rgb(3 32 26 / 94%), rgb(4 38 33 / 78%) 48%, rgb(5 36 32 / 35%)),
+    url("/hero/kafdh-hero-desktop-1920x1080.avif");
+}
+.pricing-page header h1 { text-wrap: balance; max-width: 21ch; }
+.pricing-page header p { max-width: 60ch; }
+.pricing-page header p:first-of-type { font-size: 1.14rem; font-weight: 600; }
+.pricing-page .offers { position: relative; }
+.pricing-page .offers article { box-shadow: 0 12px 32px rgb(10 45 34 / 8%); }
+#mj2-faq { scroll-margin-top: 5rem; }
+.pricing-page *, .pricing-sheet * { box-sizing: border-box; }
+.pricing-page nav, .pricing-sheet {
+  max-width: 1060px;
+  margin-inline: auto;
+  padding-inline: clamp(16px, 5vw, 48px);
+}
+.pricing-page nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 14px;
+  border-bottom: 1px solid rgb(255 255 255 / 35%);
+}
+.pricing-page nav a, .pricing-sheet a, .pricing-sheet summary {
+  min-height: 44px;
+  color: light-dark(#075c40, #8ae4b5);
+  text-underline-offset: 4px;
+  font-weight: 650;
+}
+.pricing-page nav a, .pricing-sheet a { display: inline-flex; align-items: center; }
+.pricing-page nav a { color: white; text-decoration: none; padding-inline: 9px; border-radius: 8px; }
+.pricing-page nav a:hover { text-decoration: underline; }
+.pricing-page nav .brand { padding: 0; font-weight: 750; }
+.pricing-page nav [aria-current] { background: #fff; color: #153a2a; text-shadow: none; }
+.pricing-sheet { padding-block: 32px 44px; border-radius: 16px; }
+.pricing-sheet header { max-width: 820px; margin-bottom: 22px; }
+.pricing-sheet :is(h1,h2,h3,p) { margin: 0 0 10px; color: inherit; }
+.pricing-sheet :is(h1,h2,h3) { font-size: 1.4rem; font-weight: 750; line-height: 1.35; }
+.pricing-sheet header :is(h1,h2) { font-size: clamp(1.85rem, 4.7vw, 3.35rem); line-height: 1.22; }
+.pricing-sheet .offers { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+.pricing-sheet article, .pricing-sheet .proof {
+  background: light-dark(white, var(--mj-surface, #1c2019));
+  border: 1px solid light-dark(#bdcec3, #434c43);
+  border-radius: 16px;
+  padding: clamp(15px, 3vw, 24px);
+}
+.pricing-sheet article { display: flex; flex-direction: column; }
+.pricing-sheet #pack { background: light-dark(#edf7f0, #162e24); border: 2px solid light-dark(#306a50, #52b88a); }
+.pricing-sheet .price { font-size: clamp(1rem, 2.3vw, 1.24rem); font-weight: 750; }
+.pricing-sheet .capacity { font-weight: 650; color: light-dark(#075238, #84dfad); }
+.pricing-sheet .decision { margin-top: auto; padding-top: 6px; }
+.pricing-sheet a.action {
+  background: light-dark(#145b40, var(--mj-green, #54b886));
+  color: light-dark(white, var(--mj-ongreen, #101710));
+  border-radius: 9px;
+  font-weight: 700;
+  text-decoration: none;
+  padding: 10px 17px;
+}
+.pricing-sheet .action:hover { background: light-dark(#0b412c, var(--mj-greenhover, #78cd9c)); }
+.pricing-sheet small { display: block; margin-top: 6px; color: light-dark(#345245, #c2d1c7); font-size: .9rem; }
+.pricing-sheet .policies { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: .88rem; }
+.pricing-sheet section { margin-top: 30px; }
+.pricing-sheet table { width: 100%; border-collapse: collapse; background: light-dark(white, var(--mj-surface, #1c2019)); margin-bottom: 14px; }
+.pricing-sheet th, .pricing-sheet td { padding: 9px 12px; text-align: start; border-bottom: 1px solid light-dark(#d7dfd9, #394239); }
+.pricing-sheet thead { background: light-dark(#e2ede6, #25382c); }
+.pricing-sheet tbody th { font-weight: 500; }
+.pricing-sheet td { width: 27%; color: light-dark(#075238, #84dfad); font-weight: 700; }
+.pricing-sheet details { border-bottom: 1px solid light-dark(#c5d5cb, #394239); }
+.pricing-sheet summary { padding-block: 12px; cursor: pointer; }
+.pricing-sheet details + .action { margin-top: 22px; }
+.pricing-sheet :focus-visible { outline: 3px solid light-dark(#963a00, #ffcf85); outline-offset: 3px; }
+.pricing-page nav :focus-visible { outline: 3px solid white; outline-offset: 3px; }
+.verification-aside {
+  width: fit-content;
+  max-width: calc(100% - 32px);
+  margin: 16px auto 16px 16px;
+}
+.sbc-verify-seal iframe { display: block; max-width: 100%; color-scheme: light; border-radius: 18px; }
+/* Reserve the left gutter on wide screens. Keep narrow layouts in flow. */
+@media (min-width: 1360px) {
+  .pricing-page .verification-aside,
+  body:has(.majlis-page) .verification-aside {
+    position: fixed;
+    left: 0;
+    bottom: 0;
+    z-index: 2;
+  }
+}
+@media (max-width: 680px) {
+  .pricing-sheet .offers { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  .pricing-page nav { gap: 8px; }
+  .pricing-page nav a { padding-inline: 6px; font-size: .92rem; }
+  .pricing-page .pricing-sheet header::before,
+  .pricing-page:dir(rtl) .pricing-sheet header::before {
+    background-image: linear-gradient(rgb(3 31 26 / 81%), rgb(3 31 26 / 70%)),
+      url("/hero/kafdh-hero-mobile-1080x1920.avif");
+  }
+  .pricing-sheet { padding-top: 18px; }
+  .pricing-sheet th, .pricing-sheet td { padding: 7px 8px; }
+  .pricing-sheet a.action { width: 100%; justify-content: center; }
+}
+
+:lang(ar):is(.pricing-page, .pricing-sheet) { font-family: "Thmanyah Sans UI", Tahoma, sans-serif; }

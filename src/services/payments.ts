@@ -1,3 +1,4 @@
+import { PACK_PRICE_SAR, PACK_CREDITS } from '@/lib/pricing/offer';
 import { z } from 'zod';
 import { supabase } from '@/services/supabase';
 import type { PaymentCheckout, PaymentConfig, PaymentStatus } from '@/types/payments';
@@ -5,17 +6,22 @@ import type { PaymentCheckout, PaymentConfig, PaymentStatus } from '@/types/paym
 const endpoint = '/.netlify/functions/payment-checkout';
 export const geideaGuid = z.string().regex(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i);
 const environment = z.enum(['sandbox', 'live']);
-const configSchema = z.object({ enabled: z.boolean(), priceSar: z.literal(29), credits: z.literal(100), environment });
+const configSchema = z.object({ enabled: z.boolean(), priceSar: z.literal(PACK_PRICE_SAR), credits: z.literal(PACK_CREDITS), environment });
+export function hostedCheckoutUrl(sessionId: string) {
+  return `https://www.ksamerchant.geidea.net/hpp/checkout/?${geideaGuid.parse(sessionId)}`;
+}
 const checkoutSchema = z.object({
   paymentId: z.uuid(),
   environment,
   sessionId: geideaGuid,
-});
+  checkoutUrl: z.string(),
+}).refine(session => session.checkoutUrl === hostedCheckoutUrl(session.sessionId));
 const statusSchema = z.object({
   paymentId: z.uuid(),
   status: z.enum(['created', 'pending', 'succeeded', 'failed', 'cancelled', 'refunded']),
   environment,
   creditsGranted: z.boolean(),
+  accountBalance: z.number().int().nonnegative().optional(),
   refundedMinor: z.number().int().min(0),
   sessionId: geideaGuid.optional(),
   noOrder: z.boolean().optional(),
@@ -32,14 +38,14 @@ export function getPaymentConfig(): Promise<PaymentConfig> {
       if (!response.ok) throw new Error('Checkout unavailable');
       return configSchema.parse(await response.json());
     } catch {
-      return { enabled: false, priceSar: 29, credits: 100, environment: 'sandbox' };
+      return { enabled: false, priceSar: PACK_PRICE_SAR, credits: PACK_CREDITS, environment: 'sandbox' };
     }
   })();
   return configRequest;
 }
 
 export class PaymentRequestError extends Error {
-  constructor(public status: number, public code: string, message: string) {
+  constructor(public status: number, public code: string, message: string, public paymentId?: string) {
     super(message);
   }
 }
@@ -56,9 +62,9 @@ export async function paymentRequest(body: Record<string, unknown>, signal?: Abo
       : signal ?? AbortSignal.timeout(20000),
   });
   if (!response.ok) {
-    const failure = z.object({ error: z.object({ code: z.string(), message: z.string() }) })
+    const failure = z.object({ error: z.object({ code: z.string(), message: z.string(), paymentId: z.uuid().optional() }) })
       .safeParse(await response.json().catch(() => null)).data?.error;
-    throw new PaymentRequestError(response.status, failure?.code ?? 'payment/request-failed', failure?.message ?? 'Payment request failed');
+    throw new PaymentRequestError(response.status, failure?.code ?? 'payment/request-failed', failure?.message ?? 'Payment request failed', failure?.paymentId);
   }
   return response.json();
 }
@@ -68,8 +74,8 @@ export async function readPurchaseHistory(signal: AbortSignal) {
   return history.parse(await paymentRequest({ action: 'history' }, signal));
 }
 
-export async function createPayment(language: 'ar' | 'en', method: 'card' | 'apple-pay' | 'hosted'): Promise<PaymentCheckout> {
-  return checkoutSchema.parse(await paymentRequest({ action: 'create', language, ...(method === 'apple-pay' ? { wallet: method } : method === 'hosted' ? { embedded: true } : { direct: true }) }));
+export async function createPayment(language: 'ar' | 'en'): Promise<PaymentCheckout> {
+  return checkoutSchema.parse(await paymentRequest({ action: 'create', language, embedded: true }));
 }
 
 export async function readPaymentStatus(paymentId: string, orderId?: string, signal?: AbortSignal): Promise<PaymentStatus> {

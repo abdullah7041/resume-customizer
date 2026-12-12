@@ -113,9 +113,9 @@ const baseHandler: Handler = async (event) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           error: 'Insufficient credits',
-          creditsRequired: 2,
+          creditsRequired: creditCheck.required,
           creditsAvailable,
-          creditsNeeded: Math.max(0, 2 - creditsAvailable),
+          creditsNeeded: Math.max(0, creditCheck.required - creditsAvailable),
         })
       };
     }
@@ -129,16 +129,32 @@ const baseHandler: Handler = async (event) => {
       });
     } catch (deliveryError) {
       try {
-        await addCredits(userEmail, creditCheck.required, 'refund', {
+        const refund = await addCredits(userEmail, creditCheck.required, 'refund', {
           debitId: creditResult.debitId,
           feature: 'vision2030',
           reason: 'result_delivery_failed',
         });
-        console.warn('[vision2030-alignment] refunded credits after delivery failure');
+        // Replayed refunds and lots reduced by a monetary refund may restore less.
+        if (refund.restored && refund.creditsRemaining === creditResult.creditsRemaining + creditCheck.required) {
+          captureError(deliveryError, { function: 'vision2030-alignment', stage: 'delivery' });
+          return {
+            statusCode: 500,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              error: 'Failed to deliver Vision 2030 analysis', code: 'credits/restored',
+              restoredCredits: creditCheck.required, retryable: false,
+            }),
+          };
+        }
       } catch (refundError) {
         captureError(refundError, { function: 'vision2030-alignment', stage: 'refund' });
       }
-      throw deliveryError;
+      captureError(deliveryError, { function: 'vision2030-alignment', stage: 'delivery' });
+      return {
+        statusCode: 500,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ error: 'Failed to deliver Vision 2030 analysis', code: 'credits/delivery-failed', retryable: false }),
+      };
     }
 
     return {

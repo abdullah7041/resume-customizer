@@ -54,8 +54,14 @@ const CheckoutPage = lazy(() => import("@/pages/CheckoutPage"));
 const getCurrentPath = () => {
   if (typeof window === "undefined") return "/";
   if (window.location.pathname === "/" && sessionStorage.getItem("watheq:checkoutReturn")) return "/checkout";
-  return window.location.pathname;
+  return window.location.pathname === "/checkout/" ? "/checkout" : window.location.pathname;
 };
+
+function linkedLandingSection() {
+  if (typeof window === "undefined" || window.location.pathname !== "/") return null;
+  const { hash } = window.location;
+  return hash === "#mj2-pricing" || hash === "#mj2-demo" || hash === "#mj2-faq" ? hash.slice(1) : null;
+}
 
 export default function App() {
   const { user } = useAuth();
@@ -66,9 +72,14 @@ export default function App() {
   });
   // Header marketing links (How it works / Pricing / FAQ) open the landing page
   // as an in-app overlay scrolled to the requested section. null = not showing.
-  const [landingSection, setLandingSection] = useState<string | null>(null);
+  const [landingSection, setLandingSection] = useState<string | null>(linkedLandingSection);
   const workspaceScrollYRef = useRef<number | null>(null);
-  const clearLanding = () => setLandingSection(null);
+  const clearLanding = () => {
+    if (linkedLandingSection()) {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    }
+    setLandingSection(null);
+  };
   const hasResume = useResumeStore((state) => Boolean(state.originalResume || state.parsedResumeText));
 
   // First-run onboarding gate (profile state, not device). The localStorage flag
@@ -94,7 +105,9 @@ export default function App() {
     if (typeof window === "undefined") return false;
     return window.localStorage.getItem(LANDING_SEEN_STORAGE_KEY) === "true";
   });
+  const [pricingEntry] = useState(() => currentPath === "/" && new URLSearchParams(window.location.search).get("start") === "match");
   const needsOnboarding =
+    !pricingEntry && landingSection === null &&
     onboardingChatEnabled &&
     onboardingGateActive &&
     !onboardedFlag &&
@@ -108,7 +121,10 @@ export default function App() {
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
 
-    const handleLocationChange = () => setCurrentPath(window.location.pathname);
+    const handleLocationChange = () => {
+      setCurrentPath(getCurrentPath());
+      setLandingSection(linkedLandingSection());
+    };
     const handleGuestModeChange = () => {
       setGuestModeActive(window.localStorage.getItem(GUEST_MODE_STORAGE_KEY) === "true");
     };
@@ -118,6 +134,7 @@ export default function App() {
       setLandingSection(section);
     };
     const handleEnterOnboarding = () => {
+      clearLanding();
       window.localStorage.setItem(LANDING_SEEN_STORAGE_KEY, "true");
       setEnteredApp(true);
     };
@@ -220,11 +237,11 @@ export default function App() {
               )}
             </Suspense>
             {!needsOnboarding && !isSignedOutLanding && !showLandingOverride && currentPath !== "/checkout" && <Footer />}
-            <ConsentBanner />
+            {currentPath !== "/checkout" && <ConsentBanner inline={isSignedOutLanding || showLandingOverride} />}
             <FeedbackPromptController />
 
             {/* Credit pack dialog for low balances */}
-            {showUpgrade && (
+            {showUpgrade && currentPath !== "/checkout" && (
               <Suspense fallback={null}>
                 <UpgradeModal
                   isOpen={showUpgrade}

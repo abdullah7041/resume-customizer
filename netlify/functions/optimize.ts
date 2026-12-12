@@ -314,9 +314,9 @@ export const runOptimization = async (event: HandlerEvent, deploy?: { context: s
         body: JSON.stringify({
           error: "Insufficient credits",
           code: 'OPTIMIZE_DEBIT_DECLINED', billingStateUnknown: false,
-          creditsRequired: 5,
+          creditsRequired: creditCheck.required,
           creditsAvailable: creditResult.creditsRemaining ?? 0,
-          creditsNeeded: Math.max(0, 5 - (creditResult.creditsRemaining ?? 0))
+          creditsNeeded: Math.max(0, creditCheck.required - (creditResult.creditsRemaining ?? 0))
         })
       };
     }

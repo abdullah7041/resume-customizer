@@ -4,11 +4,28 @@ import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 import { visualizer } from "rollup-plugin-visualizer";
 
+import { handler as servePricing } from './netlify/functions/public-pricing.ts';
+
+function pricingRoutes(server) {
+  server.middlewares.use(async (req, res, next) => {
+    const path = req.url.split('?')[0];
+    if (/^\/pricing\/?$/.test(path)) {
+      res.writeHead(301, { Location: '/ar/pricing' });
+      return res.end();
+    }
+    if (!/^\/(ar|en)\/pricing\/?$/.test(path)) return next();
+    const result = await servePricing({ path, httpMethod: req.method });
+    res.writeHead(result.statusCode, result.headers);
+    res.end(result.body);
+  });
+}
+
 export default defineConfig({
   // Persistent cache for faster subsequent starts
   cacheDir: 'node_modules/.vite',
 
   plugins: [
+    { name: 'pricing', configureServer: pricingRoutes, configurePreviewServer: pricingRoutes },
     react(),
     tailwindcss(),
     // Bundle analyzer - run with `npm run build:analyze`

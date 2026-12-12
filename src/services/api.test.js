@@ -61,6 +61,20 @@ it('does not replay a paid verification after an ambiguous transport failure', a
 });
 
 describe('analyzeVision2030', () => {
+  it.each(['credits/restored', 'credits/delivery-failed'])('does not replay a debit after %s', async code => {
+    vi.useFakeTimers();
+    try {
+      global.fetch.mockResolvedValue({ ok: false, status: 500, json: async () => ({
+        code, retryable: false, error: 'delivery failed',
+        ...(code === 'credits/restored' ? { restoredCredits: 2 } : {}),
+      }) });
+      const result = expect(analyzeVision2030('Resume text')).rejects.toMatchObject({ code });
+      await vi.runAllTimersAsync();
+      await result;
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('keeps cancellation separate from the optional job description', async () => {
     const controller = new AbortController();
     global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ overallScore: 70 }) });

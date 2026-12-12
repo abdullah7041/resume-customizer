@@ -23,6 +23,8 @@ interface ScoreHeaderProps {
   onToggleExpanded: () => void;
   onToggleCategory: (category: CategoryKey) => void;
   onRetryVerify: () => void;
+  onVerify?: () => void;
+  verifyCost?: number;
   onRequestAppliedVerify: () => void;
   onRerun: () => void;
   onContinue: () => void;
@@ -58,6 +60,8 @@ export function ScoreHeader({
   onToggleExpanded,
   onToggleCategory,
   onRetryVerify,
+  onVerify,
+  verifyCost,
   onRequestAppliedVerify,
   onRerun,
   onContinue,
@@ -142,6 +146,11 @@ export function ScoreHeader({
           </div>
 
           <div className="mt-1 space-y-2 text-xs text-gray-500 dark:text-gray-400">
+            {onVerify && !isAutoVerifying && !verifyAnomaly && counts.actionableTotal > 0 && verifiedAllSuggestionsScore === null && (
+              <button type="button" className="min-h-11 rounded-lg px-3 font-semibold text-ink-accent underline" onClick={onVerify}>
+                {t('sections.optimize.optionalRescore', { cost: verifyCost?.toLocaleString(isArabic ? 'ar-SA-u-nu-arab' : 'en'), defaultValue: 'Unverified · Re-score all edits ({{cost}} credits)' })}
+              </button>
+            )}
             {isAutoVerifying && (
               <span className="inline-flex items-center gap-1">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -162,7 +171,7 @@ export function ScoreHeader({
                   disabled={verifyRetryUsed || isAutoVerifying}
                   className="min-h-8 rounded-lg border border-amber-500/30 px-3 font-semibold text-amber-700 transition-colors hover:bg-amber-500/10 disabled:cursor-not-allowed disabled:opacity-60 dark:text-amber-300"
                 >
-                  {t('sections.optimize.retryVerify', 'Retry')}
+                  {t('sections.optimize.retryVerify', 'Retry')} ({verifyCost?.toLocaleString(isArabic ? 'ar-SA-u-nu-arab' : 'en')} {t('common.credits', 'credits')})
                 </button>
               </div>
             )}

@@ -18,6 +18,22 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('paid credit accounting boundary', () => {
+  it('finishes a match and tailoring with exactly seven credits in two debits', async () => {
+    let remaining = 7;
+    db.from.mockReturnValue({
+      select: () => ({ eq: () => ({ single: async () => ({ data: { credits_remaining: remaining } }) }) }),
+      insert: async () => ({ error: null }),
+    });
+    db.rpc.mockImplementation(async (_, { p_amount }) => {
+      remaining -= p_amount;
+      return { data: remaining, error: null };
+    });
+    const email = 'candidate@example.test';
+    expect(await consumeCredits(email, 'ai_match')).toEqual({ success: true, creditsRemaining: 5 });
+    expect(await consumeCredits(email, 'optimize')).toEqual({ success: true, creditsRemaining: 0 });
+    expect(db.rpc.mock.calls.map(([, params]) => params.p_amount)).toEqual([2, 5]);
+  });
+
   it('uses the locked RPC balance rather than a stale read', async () => {
     db.rpc.mockResolvedValue({ data: 100, error: null });
     expect(await consumeCredits('u@example.com', 'optimize')).toEqual({ success: true, creditsRemaining: 100 });

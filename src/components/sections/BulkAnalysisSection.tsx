@@ -1,3 +1,5 @@
+import { formatCredits } from '@/lib/pricing/offer';
+import { FEATURE_COSTS } from '@/types/credits';
 import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 // jsPDF and jspdf-autotable are dynamically imported in exportComparison() to avoid bundling ~344 KB in the main chunk
@@ -791,7 +793,7 @@ export function BulkAnalysisSection({ jobDescription }: BulkAnalysisSectionProps
               {t('sections.bulk.uploadDesc', 'Drag & drop or click to browse. Supports PDF, DOCX, and Markdown (.md/.markdown) up to 5MB.')}
             </p>
             <p className="text-xs text-emerald-700 dark:text-emerald-400/80 mb-6">
-              {t('sections.bulk.creditCost', '2 credits per resume analysis')}
+              {t('sections.bulk.creditCost', { cost: formatCredits(FEATURE_COSTS.ai_match, i18n.language), defaultValue: '{{cost}} credits per resume analysis' })}
             </p>
 
             <input

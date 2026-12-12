@@ -13,6 +13,7 @@ type CachedAssessmentWriter = (context: AssessmentContext, analysis: Omit<Cached
 export type AppliedSubsetVerificationResult =
   | { status: 'idle' }
   | { status: 'outdated' }
+  | { status: 'requires_payment' }
   | { status: 'ready'; appliedCount: number }
   | { status: 'unavailable'; reason: 'missing_job_description' | 'missing_resume' }
   | { status: 'failed'; reason: 'too_short' | 'unchanged' | 'invalid_score' | 'request_error' }
@@ -29,6 +30,7 @@ export interface AppliedSubsetVerificationInput {
   setCachedAssessment: CachedAssessmentWriter;
   isCurrent: () => boolean;
   allowNetwork: boolean;
+  requireFreeVerify?: boolean;
 }
 
 const finiteScore = (value: unknown): number | null => {
@@ -83,7 +85,7 @@ export async function resolveAppliedSubsetVerification(
   if (!input.allowNetwork) return { status: 'ready', appliedCount };
 
   try {
-    const result = await analyzeResumeWithAI(appliedText, input.jobDescription, input.language, { mode: 'verify', verifyKind: 'applied_subset' });
+    const result = await analyzeResumeWithAI(appliedText, input.jobDescription, input.language, { mode: 'verify', verifyKind: 'applied_subset', requireFreeVerify: input.requireFreeVerify });
     if (!input.isCurrent()) return { status: 'outdated' };
     const score = finiteScore(result?.score);
     if (score === null) return { status: 'failed', reason: 'invalid_score' };
@@ -94,8 +96,11 @@ export async function resolveAppliedSubsetVerification(
       missingKeywords: result.missingKeywords || [],
     });
     return { status: 'verified', score, appliedCount, source: 'network', freeVerify: result.freeVerify === true };
-  } catch {
+  } catch (error) {
     if (!input.isCurrent()) return { status: 'outdated' };
+    if (error instanceof Error && 'code' in error && error.code === 'credits/free-check-unavailable') {
+      return { status: 'requires_payment' };
+    }
     console.warn('[AppliedSubsetVerification] request failed (non-fatal)');
     return { status: 'failed', reason: 'request_error' };
   }

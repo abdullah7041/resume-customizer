@@ -1,18 +1,12 @@
-type WalletCallback = (result: unknown) => void;
-type ExpressCheckoutConstructor = new () => {
-  create(config: { sessionId: string; onSuccess: WalletCallback; onError: WalletCallback; onCancel: WalletCallback }):
-    Promise<{ mount(selector: string): void }>;
-};
-
-type HostedCheckoutConstructor = new (success: WalletCallback, error: WalletCallback, cancel: WalletCallback) => {
+type CheckoutCallback = (result: unknown) => void;
+type CheckoutConstructor = new (success: CheckoutCallback, error: CheckoutCallback, cancel: CheckoutCallback) => {
   startPayment(sessionId: string, options: null, containerId: string): void;
 };
-type CheckoutWindow = Window & { GeideaCheckout?: HostedCheckoutConstructor; GeideaExpressCheckout?: ExpressCheckoutConstructor };
 
-let sdkRequest: Promise<void> | undefined;
+let sdkRequest: Promise<CheckoutConstructor> | undefined;
 
-function loadSdk() {
-  sdkRequest ??= new Promise<void>((resolve, reject) => {
+export function loadGeideaCheckout(): Promise<CheckoutConstructor> {
+  sdkRequest ??= new Promise<CheckoutConstructor>((resolve, reject) => {
     const script = document.createElement('script');
     script.src = 'https://www.ksamerchant.geidea.net/hpp/geideaCheckout.min.js';
     script.async = false;
@@ -24,9 +18,10 @@ function loadSdk() {
     const timeout = window.setTimeout(fail, 12000);
     script.onerror = fail;
     script.onload = () => {
-      if (!(window as CheckoutWindow).GeideaCheckout && !(window as CheckoutWindow).GeideaExpressCheckout) return fail();
+      const checkout = (window as Window & { GeideaCheckout?: CheckoutConstructor }).GeideaCheckout;
+      if (typeof checkout !== 'function') return fail();
       window.clearTimeout(timeout);
-      resolve();
+      resolve(checkout);
     };
     document.head.append(script);
   }).catch((error: unknown) => {
@@ -34,18 +29,4 @@ function loadSdk() {
     throw error;
   });
   return sdkRequest;
-}
-
-export async function loadHostedCheckout() {
-  await loadSdk();
-  const Checkout = (window as CheckoutWindow).GeideaCheckout;
-  if (!Checkout) throw new Error('Hosted checkout unavailable');
-  return Checkout;
-}
-
-export async function loadExpressCheckout() {
-  await loadSdk();
-  const Checkout = (window as CheckoutWindow).GeideaExpressCheckout;
-  if (!Checkout) throw new Error('Express checkout unavailable');
-  return Checkout;
 }

@@ -1,4 +1,4 @@
-import { createHash, createHmac } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import type { HandlerEvent, HandlerResponse } from '@netlify/functions';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -6,15 +6,6 @@ const { getUser, from, rpc, getClient } = vi.hoisted(() => ({ getUser: vi.fn(), 
 vi.mock('../../lib/supabase-client.js', () => ({ getSupabaseClient: getClient }));
 vi.mock('../../lib/rate-limiter.js', () => ({ withRateLimit: (_key: string, handler: unknown) => handler }));
 vi.mock('../../lib/credit-manager.js', () => ({ getUserCredits: vi.fn().mockResolvedValue({credits_remaining:20}), isEmailVerified: (u: {email_confirmed_at?:string}) => Boolean(u.email_confirmed_at) }));
-const directState = vi.hoisted(() => new Map<string, string>());
-vi.mock('../../lib/redis-cache.js', () => ({ getRedis: () => ({
-  get: async (key: string) => directState.get(key),
-  set: async (key: string, value: string, options: { nx?: boolean }) => {
-    if (options.nx && directState.has(key)) return null;
-    directState.set(key, value);
-    return 'OK';
-  },
-}) }));
 const { handler: checkout } = await import('../payment-checkout.js');
 const { handler: webhook } = await import('../payment-webhook.js');
 const id = '00000000-0000-4000-8000-000000000001';
@@ -43,7 +34,8 @@ beforeEach(() => {
   row = null; dbError = null;
   getUser.mockResolvedValue({ data: { user }, error: null });
   getClient.mockReturnValue({ auth: { getUser }, from, rpc });
-  from.mockImplementation(() => {
+  from.mockImplementation((table: string) => {
+    if (table === 'user_credits') return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { credits_remaining: 117 } }) }) }) };
     let update: Record<string, unknown> | null = null;
     const result = () => {
       if (row && update && !dbError) row = { ...row, ...update };
@@ -69,28 +61,9 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('GEIDEA checkout endpoint', () => {
-  it('ties Direct API authentication to the owner and submits the same order only once', async () => {
-    directState.clear();
-    const purchase = { id, user_id: id, session_id: sessionId, order_id: null, environment: 'live', status: 'pending', created_at: new Date().toISOString() };
-    const method = { cardNumber: '4440000042200014', cardholderName: 'Test Buyer', cvv: '100', expiryDate: { month: '01', year: '39' } };
-    const ok = { responseCode: '000', detailedResponseCode: '000' };
-    row = { ...purchase, user_id: 'other' };
-    const start = { action: 'initiate', paymentId: id, cardNumber: method.cardNumber };
-    expect((await invoke(checkout, start)).statusCode).toBe(404);
+  it.each([{action:'initiate'}, {action:'authenticate'}, {action:'pay'}, {action:'create', direct:true}, {action:'create', wallet:'apple-pay'}, {action:'create', embedded:'true'}])('rejects obsolete payment modes before contacting Geidea: %j', async request => {
+    expect((await invoke(checkout, request)).statusCode).toBe(400);
     expect(fetch).not.toHaveBeenCalled();
-    row = purchase;
-    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ ...ok, orderId }));
-    expect(JSON.parse((await invoke(checkout, start)).body!)).toEqual({ orderId, methodHtml: null });
-    expect((await invoke(checkout, { action: 'pay', paymentId: id, paymentMethod: method })).statusCode).toBe(409);
-    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ ...ok, orderId, gatewayDecision: 'ContinueToPay', threeDSecureId: sessionId, htmlBodyContent: 'bank challenge' }));
-    expect(JSON.parse((await invoke(checkout, { action: 'authenticate', paymentId: id, paymentMethod: method, language: 'ar', userAgent: 'test', timeZone: -180 })).body!)).toEqual({ challengeHtml: 'bank challenge' });
-    vi.mocked(fetch).mockResolvedValueOnce(Response.json(ok));
-    for (let attempt = 0; attempt < 2; attempt++) {
-      expect((await invoke(checkout, { action: 'pay', paymentId: id, paymentMethod: method })).statusCode).toBe(200);
-    }
-    expect(fetch).toHaveBeenCalledTimes(3);
-    expect(rpc).not.toHaveBeenCalled();
-    expect([...directState.values()]).toEqual([sessionId, '1']);
   });
 
   it('shows an existing live credit grant once and excludes another owner’s grants', async () => {
@@ -119,13 +92,41 @@ describe('GEIDEA checkout endpoint', () => {
     expect((await invoke(checkout, body)).statusCode).toBe(400);
     expect(row).toBeNull();
   });
-  it('persists an owner-bound payment and returns the embedded checkout session', async () => {
+  it('creates an embedded Arabic SAR 29 session with the verified callback and no top-level redirect', async () => {
+    expect((await invoke(checkout, { action: 'create', language: 'ar', embedded: true })).statusCode).toBe(200);
+    const sent = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
+    expect(sent).toMatchObject({ amount: 29, currency: 'SAR', language: 'ar', paymentOperation: 'Pay', cardOnFile: false,
+      appearance: { styles: { hppProfile: 'compressed' } }, callbackUrl: 'https://watheq.example/.netlify/functions/payment-webhook' });
+    expect(sent).not.toHaveProperty('returnUrl');
+    expect(sent).not.toHaveProperty('paymentMethod');
+  });
+
+  it('keeps Arabic on the hosted session and the Watheq receipt', async () => {
+    expect((await invoke(checkout, { action: 'create', language: 'ar' })).statusCode).toBe(200);
+    const sent = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
+    const url = new URL(sent.returnUrl);
+    expect(sent.language).toBe('ar');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ pack: 'extra-100', lang: 'ar', payment: row?.id });
+  });
+
+  it('returns a support reference and logs only vetted provider codes on a failed handoff', async () => {
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      vi.mocked(fetch).mockResolvedValue(Response.json({ responseCode: '300', detailedResponseCode: '301', message: 'private-provider-text' }));
+      const failure = await invoke(checkout);
+      expect(JSON.parse(failure.body).error.paymentId).toBe(row?.id);
+      expect(log).toHaveBeenCalledWith('[PaymentCheckout]', { stage: 'create', paymentId: row?.id, status: 502, code: 'payment/session-failed', responseCode: '300', detailedResponseCode: '301' });
+      expect(failure.body).not.toContain('private-provider-text');
+    } finally { log.mockRestore(); }
+  });
+
+  it('persists an owner-bound payment and returns only the hosted payment session', async () => {
     const response = await invoke(checkout);
     const body = JSON.parse(response.body!);
     expect(response.statusCode).toBe(200);
     expect(body).toEqual({ paymentId: row?.id, sessionId, checkoutUrl: `https://www.ksamerchant.geidea.net/hpp/checkout/?${sessionId}`, environment: 'live' });
     expect(row).toMatchObject({ user_id: id, amount_minor: 2900, email: user.email, environment: 'live', currency: 'SAR', status: 'pending', session_id: sessionId });
-    expect(JSON.parse(vi.mocked(fetch).mock.calls[0][1]?.body as string)).toMatchObject({ amount: 29, customer: { email: user.email }, callbackUrl: 'https://watheq.example/.netlify/functions/payment-webhook', returnUrl: `https://watheq.example/checkout?payment=${row?.id}` });
+    expect(JSON.parse(vi.mocked(fetch).mock.calls[0][1]?.body as string)).toMatchObject({ amount: 29, customer: { email: user.email }, callbackUrl: 'https://watheq.example/.netlify/functions/payment-webhook', returnUrl: `https://watheq.example/checkout?pack=extra-100&lang=en&payment=${row?.id}&` });
     expect(response.body).not.toContain('password');
     expect(response.headers).toMatchObject({ 'Cache-Control': 'no-store' });
   });
@@ -135,32 +136,6 @@ describe('GEIDEA checkout endpoint', () => {
     expect(response.statusCode).toBe(503);
     expect(fetch).not.toHaveBeenCalled();
     expect(response.body).not.toContain('private');
-  });
-  it('denies the wallet test before creating a purchase for a different account', async () => {
-    vi.stubEnv('GEIDEA_WALLET_TEST_USER_HASH', createHash('sha256').update(orderId).digest('hex'));
-    expect(JSON.parse((await invoke(checkout, { action: 'wallet-access' })).body)).toBe(false);
-    expect((await invoke(checkout, { action: 'create', wallet: 'apple-pay' })).statusCode).toBe(403);
-    expect(from).not.toHaveBeenCalled();
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it('requests only the Apple Pay wallet for express checkout', async () => {
-    vi.stubEnv('GEIDEA_WALLET_TEST_USER_HASH', createHash('sha256').update(user.id).digest('hex'));
-    expect(JSON.parse((await invoke(checkout, { action: 'wallet-access' })).body)).toBe(true);
-    const response = await invoke(checkout, { action: 'create', language: 'ar', wallet: 'apple-pay' });
-    expect(response.statusCode).toBe(200);
-    const request = JSON.parse(vi.mocked(fetch).mock.calls[0][1]?.body as string);
-    expect(request.expressCheckouts).toEqual([{ wallet: 'apple-pay', label: 'Apple Pay' }]);
-    expect(request).not.toHaveProperty('appearance');
-    expect(request.merchantReferenceId).toBe(row?.id);
-  });
-  it('leaves navigation to the SDK for an embedded Arabic payment', async () => {
-    const response = await invoke(checkout, { action: 'create', language: 'ar', embedded: true });
-    expect(response.statusCode).toBe(200);
-    const providerRequest = JSON.parse(vi.mocked(fetch).mock.calls[0][1]?.body as string);
-    expect(providerRequest.language).toBe('ar');
-    expect(providerRequest.appearance.styles).toEqual({ hppProfile: 'compressed', headerColor: '#064e3b' });
-    expect(providerRequest).not.toHaveProperty('returnUrl');
   });
   it('does not expose a checkout when saving the provider session fails', async () => {
     vi.mocked(fetch).mockImplementation(async () => {

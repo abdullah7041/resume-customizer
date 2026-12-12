@@ -3,6 +3,7 @@ import type { Vision2030AnalysisResponse } from '../../lib/vision2030-types.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
+  addCreditsMock,
   captureErrorMock,
   checkCreditsMock,
   consumeCreditsMock,
@@ -11,6 +12,7 @@ const {
   getUserMock,
   isEmailVerifiedMock,
 } = vi.hoisted(() => ({
+  addCreditsMock: vi.fn(),
   captureErrorMock: vi.fn(),
   checkCreditsMock: vi.fn(),
   consumeCreditsMock: vi.fn(),
@@ -33,6 +35,7 @@ vi.mock('../../lib/ai-contracts/executor.js', () => ({
 }));
 
 vi.mock('../../lib/credit-manager.js', () => ({
+  addCredits: addCreditsMock,
   checkCredits: checkCreditsMock,
   consumeCredits: consumeCreditsMock,
   isEmailVerified: isEmailVerifiedMock,
@@ -177,6 +180,20 @@ describe('vision2030-alignment handler', () => {
     expect(executeAiContractMock).toHaveBeenCalledWith('vision2030_alignment', validBody);
     expect(consumeCreditsMock).toHaveBeenCalledWith('user@example.com', 'vision2030');
   });
+
+  it.each([[true, 10, 2], [false, 10, undefined], [true, 9, undefined]])(
+    'reports a failed delivery refund only when confirmed (%s, balance %s)',
+    async (restored, creditsRemaining, expected) => {
+      executeAiContractMock.mockResolvedValueOnce({ ...analysis, toJSON() { throw new Error('delivery failed'); } });
+      consumeCreditsMock.mockResolvedValueOnce({ success: true, creditsRemaining: 8, debitId: 'receipt' });
+      addCreditsMock.mockResolvedValueOnce({ restored, creditsRemaining });
+      const response = await invoke(validBody);
+      expect(response.statusCode).toBe(500);
+      expect(addCreditsMock).toHaveBeenCalledWith('user@example.com', 2, 'refund', expect.objectContaining({ debitId: 'receipt' }));
+      expect(parseBody(response)).toMatchObject({ retryable: false, code: expected ? 'credits/restored' : 'credits/delivery-failed' });
+      expect(parseBody(response).restoredCredits).toBe(expected);
+    }
+  );
 
   it('maps AI rejection and timeout without consuming credits', async () => {
     executeAiContractMock.mockRejectedValueOnce(new Error('provider failed'));
