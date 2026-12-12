@@ -92,11 +92,18 @@ describe('GEIDEA checkout endpoint', () => {
     expect((await invoke(checkout, body)).statusCode).toBe(400);
     expect(row).toBeNull();
   });
-  it('creates an embedded Arabic SAR 29 session with the verified callback and no top-level redirect', async () => {
-    expect((await invoke(checkout, { action: 'create', language: 'ar', embedded: true })).statusCode).toBe(200);
+  it.each(['ar', 'en'])('uses the accepted Latin merchant name on the %s drop-in form', async language => {
+    expect((await invoke(checkout, { action: 'create', language, embedded: true })).statusCode).toBe(200);
     const sent = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
-    expect(sent).toMatchObject({ amount: 29, currency: 'SAR', language: 'ar', paymentOperation: 'Pay', cardOnFile: false,
-      appearance: { styles: { hppProfile: 'compressed' } }, callbackUrl: 'https://watheq.example/.netlify/functions/payment-webhook' });
+    expect(sent).toMatchObject({
+      amount: 29, currency: 'SAR', language, paymentOperation: 'Pay', cardOnFile: false,
+      appearance: {
+        uiMode: 'dropin',
+        merchant: { name: 'Watheq' },
+        styles: { hppProfile: 'compressed', hideGeideaLogo: true },
+      },
+      callbackUrl: 'https://watheq.example/.netlify/functions/payment-webhook',
+    });
     expect(sent).not.toHaveProperty('returnUrl');
     expect(sent).not.toHaveProperty('paymentMethod');
   });
@@ -106,6 +113,8 @@ describe('GEIDEA checkout endpoint', () => {
     const sent = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
     const url = new URL(sent.returnUrl);
     expect(sent.language).toBe('ar');
+    expect(sent.appearance.merchant.name).toBe('Watheq');
+    expect(sent.appearance.uiMode).toBeUndefined();
     expect(Object.fromEntries(url.searchParams)).toEqual({ pack: 'extra-100', lang: 'ar', payment: row?.id });
   });
 
@@ -117,6 +126,21 @@ describe('GEIDEA checkout endpoint', () => {
       expect(JSON.parse(failure.body).error.paymentId).toBe(row?.id);
       expect(log).toHaveBeenCalledWith('[PaymentCheckout]', { stage: 'create', paymentId: row?.id, status: 502, code: 'payment/session-failed', responseCode: '300', detailedResponseCode: '301' });
       expect(failure.body).not.toContain('private-provider-text');
+    } finally { log.mockRestore(); }
+  });
+
+  it('returns the saved reference after a session timeout without retrying or granting credits', async () => {
+    vi.mocked(fetch).mockRejectedValue(new DOMException('Session timed out', 'TimeoutError'));
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const response = await invoke(checkout, { action: 'create', language: 'ar', embedded: true });
+      expect(response.statusCode).toBe(502);
+      expect(row).toMatchObject({ status: 'created', amount_minor: 2900 });
+      expect(row).not.toHaveProperty('session_id');
+      expect(JSON.parse(response.body).error).toMatchObject({ code: 'payment/provider-unavailable', paymentId: row?.id });
+      expect(log).toHaveBeenCalledWith('[PaymentCheckout]', expect.objectContaining({ paymentId: row?.id, upstreamFailure: 'timeout' }));
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(rpc).not.toHaveBeenCalled();
     } finally { log.mockRestore(); }
   });
 
