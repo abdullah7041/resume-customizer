@@ -9,6 +9,25 @@ from verify_results import verify
 
 
 class Safety(unittest.TestCase):
+    def test_incremental_tools_are_flattened_and_limited_to_local_execution(self):
+        shell = dict(type="function", name="exec_command", parameters={"type": "object"})
+        custom = dict(type="custom", name="exec", description="local execution")
+        for tool in (shell, custom):
+            group = dict(type="namespace", name="functions", tools=[tool, dict(type="function", name="request_user_input")])
+            other = dict(type="namespace", name="collaboration", tools=[dict(type="function", name="spawn_agent")])
+            item = dict(type="additional_tools", tools=[group, other])
+            message = dict(type="message", role="user", content="fixture")
+            request = dict(model=MODEL, stream=True, input=[item, message])
+            safe = json.loads(clean_request(request))
+            self.assertEqual(safe["input"], [message])
+            self.assertEqual(safe["tools"], [tool])
+            for invalid in ([other], [dict(type="web_search")],
+                            [dict(group, tools=[dict(type="web_search", name="exec_command")])]):
+                with self.assertRaises(ValueError):
+                    clean_request(dict(request, input=[dict(item, tools=invalid), message]))
+            with self.assertRaises(ValueError):
+                clean_request(dict(request, input=[item]))
+
     def test_hidden_bypasses_require_exact_owner_reviewed_revision(self):
         item = dict(id=28836833, updated_at="2026-12-12T04:08:54.853+03:00")
         self.assertEqual(actors_for(item), [ADMIN])

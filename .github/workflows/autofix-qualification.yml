@@ -15,6 +15,8 @@ jobs:
         with: {persist-credentials: false}
       - run: python3 -B -m unittest discover -s scripts/autofix -p 'test_*.py'
       - run: node --test scripts/autofix/check-enabled.test.mjs
+      - name: Exercise pinned Codex client through the gateway offline
+        run: bash scripts/autofix/check-client.sh
       - run: bash scripts/autofix/qualify.sh
       - uses: actions/setup-node@v4
         with: {node-version: 22}
