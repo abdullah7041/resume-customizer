@@ -15,8 +15,17 @@ def cases(report, test_path):
     return suite["assertionResults"]
 
 
-def verify(red, green):
+def verify(red, green, signal=None):
     failed = [case for case in red if case["status"] == "failed"]
+    if signal:
+        from contracts import contract
+        _, name, reason = contract(signal)
+        if not any(item["fullName"].strip() == name and
+                   any(message.startswith("AssertionError: " + reason) for message in item["failureMessages"])
+                   for item in failed):
+            raise ValueError("Missing the trusted incident-specific assertion and reason")
+        if any(item["status"] != "passed" for item in green):
+            raise ValueError("Trusted checks did not all pass")
     if not failed or any(not case["failureMessages"] or
                          not all(message.startswith("AssertionError:") for message in case["failureMessages"])
                          for case in failed):
@@ -29,5 +38,5 @@ def verify(red, green):
 
 
 if __name__ == "__main__":
-    red_report, green_report, test = sys.argv[1:]
-    verify(cases(red_report, test), cases(green_report, test))
+    red_report, green_report, test, *signal = sys.argv[1:]
+    verify(cases(red_report, test), cases(green_report, test), *signal)

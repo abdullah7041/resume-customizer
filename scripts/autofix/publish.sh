@@ -7,6 +7,8 @@ if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
   exit 0
 fi
 : "${VERIFY_EVIDENCE:?Missing independent verification evidence}"
+digest=$(sha256sum "$bundle/test.diff" "$bundle/fix.diff" | cut -d' ' -f1 | sha256sum | cut -d' ' -f1)
+[[ "$digest" == "${VERIFY_DIGEST:?Missing verified patch digest}" ]] || exit 1
 git switch -c "$branch" "$BASE_SHA"
 git apply --index "$bundle/test.diff" "$bundle/fix.diff"
 git config user.name "Watheq Autofix"
@@ -38,6 +40,7 @@ tip=${remote:-$(git rev-parse HEAD)}
 url=""
 if [[ -n "$remote" ]]; then url=$(find_draft); fi
 if [[ -z "$url" ]]; then
+  [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$BASE_SHA" ]] || exit 1
   if ! url=$(gh pr create --draft --base main --head "$branch" --title "Repair $SIGNAL (Sentry $ISSUE)" --body-file "$RUNNER_TEMP/pr-body"); then
     url=$(find_draft)
     [[ -n "$url" ]] || exit 1

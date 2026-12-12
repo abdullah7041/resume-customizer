@@ -60,6 +60,7 @@ esac
 GH
 chmod +x "$RUNNER_TEMP/bin/gh"
 export VERIFY_EVIDENCE=$(sed -n 's/^evidence=//p' "$GITHUB_OUTPUT")
+export VERIFY_DIGEST=$(sed -n 's/^digest=//p' "$GITHUB_OUTPUT")
 export INCIDENT_SOURCE=Synthetic
 export PATH="$RUNNER_TEMP/bin:$PATH"
 if LOOKUP_DOWN=true bash "$tools_dir/publish.sh"; then exit 1; fi

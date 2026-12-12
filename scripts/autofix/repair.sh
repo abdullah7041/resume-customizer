@@ -36,13 +36,15 @@ if ! timeout 18m docker run "${opts[@]}" --network "$network" -e MODEL_GATEWAY=i
   echo 'status=unverified' >> "$GITHUB_OUTPUT"
   exit 0
 fi
+docker logs "$gateway" 2>/dev/null | grep -E '^requests=[0-9]+ remaining_microdollars=[0-9]+$' | tail -1 >> "$GITHUB_STEP_SUMMARY"
 result="$RUNNER_TEMP/model-home/result"
 if [[ ! -f "$result" || -L "$result" || $(stat -c %s "$result") -gt 32 ]]; then
-  echo 'status=unreproduced' >> "$GITHUB_OUTPUT"
+  echo 'status=unverified' >> "$GITHUB_OUTPUT"
   exit 0
 fi
 case "$(cat "$result")" in
   candidate) python3 scripts/autofix/patch.py collect "$meta" "$source_dir" "$RUNNER_TEMP/repair" ;;
   upstream) echo 'status=upstream' >> "$GITHUB_OUTPUT";;
-  *) echo 'status=unreproduced' >> "$GITHUB_OUTPUT";;
+  unreproduced) echo 'status=unreproduced' >> "$GITHUB_OUTPUT";;
+  *) echo 'status=unverified' >> "$GITHUB_OUTPUT";;
 esac

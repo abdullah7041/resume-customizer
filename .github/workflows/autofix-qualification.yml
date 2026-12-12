@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      - run: python3 -B -m unittest discover -s scripts/autofix -p test_incident.py
+      - run: python3 -B -m unittest discover -s scripts/autofix -p 'test_*.py'
       - run: node --test scripts/autofix/check-enabled.test.mjs
       - run: bash scripts/autofix/qualify.sh
       - uses: actions/setup-node@v4
