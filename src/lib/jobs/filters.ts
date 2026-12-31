@@ -79,13 +79,17 @@ export function deriveRoleTerms(targetRoles: readonly string[]): string[] {
 
 const GENERIC_ROLE_WORDS = normalizeTerms(['engineer', 'engineering', 'manager', 'specialist', 'analyst', 'developer', 'officer', 'consultant', 'designer', 'representative', 'scientist', 'founder', 'مهندس', 'مدير', 'اخصائي', 'محلل', 'مطور', 'مؤسس', 'استشاري', 'مستشار', 'مصمم', 'مندوب', 'عالم']);
 
-/** Each target must support its own discipline; unioning roles loses that boundary. */
-export function matchesTargetRole(title: string, targetRoles: readonly string[]): boolean {
-  return targetRoles.some(role => {
+/** Apply the generic fallback per role before combining the alternatives. */
+function targetRoleTerms(targetRoles: readonly string[]): string[] {
+  return targetRoles.flatMap(role => {
     const terms = deriveRoleTerms([role]);
     const discipline = terms.filter(term => !GENERIC_ROLE_WORDS.includes(term));
-    return matchedRoleTerms(title, discipline.length ? discipline : terms).length > 0;
+    return discipline.length ? discipline : terms;
   });
+}
+
+export function matchesTargetRole(title: string, targetRoles: readonly string[]): boolean {
+  return matchedRoleTerms(title, targetRoleTerms(targetRoles)).length > 0;
 }
 
 /**
@@ -115,16 +119,21 @@ export function excludedLevelTerms(seniority: Seniority | undefined): string[] {
  * the reason is shown to the user, and "outside Saudi" is more useful than "wrong role".
  */
 export function dropReason(posting: FeedPosting, intent: FeedIntent): FeedDropReason | null {
+  return createPostingFilter(intent)(posting);
+}
+
+/** Prepare one intent per feed or alert batch, without caching across users. */
+export function createPostingFilter(intent: FeedIntent) {
   const locations = intent.locations?.length ? normalizeTerms(intent.locations) : SAUDI_LOCATIONS;
-  const title = normalizeText(posting.title);
-  const location = normalizeText(posting.location);
+  const levels = excludedLevelTerms(intent.seniority);
+  const terms = targetRoleTerms(intent.targetRoles);
 
-  if (!containsAny(location, locations)) return 'location';
-  if (locationConflict(posting.title, locations)) return 'location_conflict';
-  if (containsAny(title, excludedLevelTerms(intent.seniority))) return 'seniority';
-
-  const roleTerms = deriveRoleTerms(intent.targetRoles);
-  if (roleTerms.length > 0 && !matchesTargetRole(posting.title, intent.targetRoles)) return 'role';
-
-  return null;
+  return (posting: FeedPosting): FeedDropReason | null => {
+    const location = normalizeText(posting.location);
+    if (!containsAny(location, locations)) return 'location';
+    if (locationConflict(posting.title, locations)) return 'location_conflict';
+    if (containsAny(normalizeText(posting.title), levels)) return 'seniority';
+    if (terms.length && !matchedRoleTerms(posting.title, terms).length) return 'role';
+    return null;
+  };
 }

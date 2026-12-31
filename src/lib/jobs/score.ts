@@ -5,7 +5,7 @@
 // means changing your target role re-ranks the feed with no re-crawl.
 
 import { matchedRoleTerms } from './normalize';
-import { deriveRoleTerms, dropReason } from './filters';
+import { deriveRoleTerms, createPostingFilter } from './filters';
 import { withinAgeWindow } from './age';
 import type { CandidateProfile, JobRequirements, FeedIntent, FeedPosting, FeedResult, ScoredPosting } from './types';
 import { recommend } from '@/lib/jobs/evidence';
@@ -43,6 +43,7 @@ export function buildFeed(
   intent: FeedIntent,
   options: BuildFeedOptions = {},
 ): FeedResult {
+  const filterPosting = createPostingFilter(intent);
   const roleTerms = deriveRoleTerms(intent.targetRoles);
   const { maxAgeDays, now = Date.now() } = options;
   const kept: ScoredPosting[] = [];
@@ -50,7 +51,7 @@ export function buildFeed(
 
   for (const posting of postings) {
     const recommendation = options.profile ? recommend(options.profile, options.requirements?.[posting.id]) : undefined;
-    let reason = dropReason(posting, intent);
+    let reason = filterPosting(posting);
     // Only grounded evidence can override a title mismatch. Missing or failed
     // requirements must retain deterministic intent filtering.
     if (reason === 'role' && recommendation?.reasons.length) reason = null;

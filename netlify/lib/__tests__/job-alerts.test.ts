@@ -10,6 +10,16 @@ describe('free job alerts', () => {
   expect(selectAlertPostings([posting], { targetRoles: ['AI Engineer'] }, new Set(['p']), now)).toEqual([]);
   expect(selectAlertPostings([{ ...posting, publicationKind: 'unknown' }], { targetRoles: ['AI Engineer'] }, new Set(), now)).toEqual([]);
  });
+ it('keeps generic fallback local to each role and each alert batch', () => {
+  const jobs = ['Tax Analyst', 'Risk Engineer', 'AI Researcher', 'Salesforce Developer'].map(
+   (title, index) => ({ ...posting, title, id: String(index) }),
+  );
+  const intent = { targetRoles: ['AI Engineer', 'Analyst', 'Sales Representative'] };
+  expect(selectAlertPostings(jobs, intent, new Set(), now)).toEqual([jobs[0], jobs[2]]);
+  intent.targetRoles = ['Engineer'];
+  expect(selectAlertPostings(jobs, intent, new Set(), now)).toEqual([jobs[1]]);
+  expect(selectAlertPostings(jobs, { targetRoles: ['Senior'] }, new Set(), now)).toEqual(jobs);
+ });
  it('escapes email content and excludes unsafe application links', () => {
   const mail = renderJobAlert([posting], 'ar', 'https://watheqai.app', 'abc');
   expect(mail.html).toContain('&lt;Co&gt;'); expect(mail.html).toContain('dir="rtl"');
