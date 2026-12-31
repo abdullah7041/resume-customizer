@@ -51,10 +51,12 @@ const mockUntrackCompany = vi.fn();
 const mockResolveCompany = vi.fn();
 const mockSaveSearchIntent = vi.fn();
 const mockVerifyFeedPosting = vi.fn();
+const mockRequirements = vi.fn();
+const mockProfile = vi.fn();
 
 vi.mock('@/services/jobFeed', () => ({
-  loadCandidateProfile: async () => null,
-  loadJobRequirements: async () => ({ data: { requirements: {} }, error: null }),
+  loadCandidateProfile: () => mockProfile(),
+  loadJobRequirements: (ids: string[]) => mockRequirements(ids),
   listTrackedCompanies: () => mockListTracked(),
   listOpenPostings: () => mockListPostings(),
   listFeedState: () => Promise.resolve(new Map()),
@@ -122,7 +124,52 @@ beforeEach(() => {
   mockUntrackCompany.mockResolvedValue({ data: null, error: null });
   mockSaveSearchIntent.mockResolvedValue({ error: null });
   mockVerifyFeedPosting.mockResolvedValue({ results: [], failures: [], error: null });
+  mockRequirements.mockResolvedValue({ data: { requirements: {} }, error: null });
+  mockProfile.mockResolvedValue(null);
   useResumeLibraryStore.setState({ entries: [], activeResumeId: null, initialized: false });
+});
+
+function activateFirstResume() {
+  const parsedResume = { basics: { name: 'Candidate', label: '', email: '', phone: '', summary: '', location: { city: '', countryCode: '', region: '' }, profiles: [] }, work: [], education: [], skills: [], projects: [] };
+  useResumeLibraryStore.setState({ initialized: true, activeResumeId: 'cv', entries: [
+    { id: 'cv', name: 'CV', parsedResume, plainText: 'Synthetic', fingerprint: 'one', createdAt: 1, updatedAt: 1 },
+  ] });
+}
+
+it('browses and reloads without requirements until a resume is available', async () => {
+  mockListTracked.mockResolvedValue({ companies: [company], error: null });
+  mockListPostings.mockResolvedValueOnce({ postings: [posting()], error: null })
+    .mockResolvedValue({ postings: [posting({ id: 'new', title: 'Senior AI Engineer II' })], error: null });
+  render(<JobFeedSection />);
+  await screen.findByText('Senior AI Engineer');
+  fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+  await screen.findByText('Senior AI Engineer II');
+  expect(mockRequirements).not.toHaveBeenCalled();
+  act(activateFirstResume);
+  await waitFor(() => expect(mockRequirements.mock.calls).toEqual([[['new']]]));
+  expect(mockProfile).not.toHaveBeenCalled();
+  expect(mockVerifyFeedPosting).not.toHaveBeenCalled();
+});
+
+it('keeps title matching when a requirements refresh fails and an older response arrives late', async () => {
+  activateFirstResume();
+  mockListTracked.mockResolvedValue({ companies: [company], error: null });
+  mockListPostings.mockResolvedValue({ postings: [posting()], error: null });
+  mockActiveResume.mockReturnValue({ work: [{ description: 'Used SQL daily' }] });
+  mockProfile.mockResolvedValue({ capabilities: [{ skill: 'SQL', aliases: [], sourceId: 'work:0', evidence: 'Used SQL daily' }] });
+  let finishOld!: (value: unknown) => void;
+  mockRequirements.mockReturnValueOnce(new Promise(resolve => { finishOld = resolve; }))
+    .mockResolvedValueOnce({ data: null, error: 'Offline' });
+  render(<JobFeedSection />);
+  await screen.findByText('Senior AI Engineer');
+  expect(mockRequirements).toHaveBeenCalledWith(['p1']);
+  fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+  await waitFor(() => expect(mockRequirements).toHaveBeenCalledTimes(2));
+  await act(async () => finishOld({ data: { requirements: { p1: { available: true, lines: ['SQL'] } } }, error: null }));
+  expect(mockVerifyFeedPosting).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Check jobs against my CV' }));
+  expect(await screen.findByText('jobFeed.recommendation.unknown')).toBeInTheDocument();
+  expect(mockVerifyFeedPosting).toHaveBeenCalledTimes(1);
 });
 
 it('verifies only the active resume and hides other resumes matches', async () => {

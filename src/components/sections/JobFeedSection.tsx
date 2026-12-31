@@ -108,6 +108,11 @@ export function JobFeedSection({ onMatchPosting }: JobFeedSectionProps) {
   const evidenceInput = JSON.stringify({ sources: candidateEvidence(resume), claimedSkills: (resume?.skills ?? []).flatMap((skill) => [skill.name, ...skill.keywords ?? []]).filter(Boolean).slice(0, 100) });
   const [profileResult, setProfileResult] = useState<{ input: string; profile: CandidateProfile | null } | null>(null);
   const [requirements, setRequirements] = useState<Record<string, JobRequirements>>({});
+  const requirementsRevision = useRef(0);
+  const deferredRequirements = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (activeLibraryResume) deferredRequirements.current?.();
+  }, [activeLibraryResume]);
   const profile = verificationRequested && profileResult?.input === evidenceInput ? profileResult.profile : null;
   useEffect(() => {
     if (!verificationRequested) return;
@@ -348,12 +353,21 @@ export function JobFeedSection({ onMatchPosting }: JobFeedSectionProps) {
 
       setCompanies(tracked);
       setPostings(open);
-      // Requirements are keyed by the current JD server-side; every reload revalidates them.
-      void loadJobRequirements(open.map((posting) => posting.id)).then(({ data, error }) => {
-        // Never keep stale requirement evidence after a failed refresh. An empty
-        // map retains deterministic title filtering until a verified JD arrives.
-        setRequirements(error ? {} : (data?.requirements ?? {}));
-      });
+      // Only a library resume can enable evidence-based ranking. Keep the
+      // existing prefetch for those users, otherwise defer until the first CV.
+      const revision = ++requirementsRevision.current;
+      setRequirements({});
+      const fetchRequirements = () => {
+        deferredRequirements.current = null;
+        void loadJobRequirements(open.map(posting => posting.id)).then(({ data, error }) => {
+          if (revision === requirementsRevision.current && !error && data) {
+            setRequirements(data.requirements);
+          }
+        }).catch(() => { /* Title filtering remains available if the session changed. */ });
+      };
+      const library = useResumeLibraryStore.getState();
+      if (library.entries.some(entry => entry.id === library.activeResumeId)) fetchRequirements();
+      else deferredRequirements.current = fetchRequirements;
       setFeedStateMap(state);
       setLastSeenAt(seen);
       setServerIntent(profileIntent);
