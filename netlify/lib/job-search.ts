@@ -48,12 +48,10 @@ const reviewedBoards = {
 
 type Employer = { id: string; display_name: string; source: string; token: string; company_search_names?: string[] };
 
-function matchesLocation(value: string, terms: readonly string[]) {
-    const words = ` ${tokenize(value).join(' ')} `;
-    return terms.some(term => {
-        const location = tokenize(term).join(' ');
-        return location && words.includes(` ${location} `);
-    });
+// Preserve whole-word matching for short codes such as SA and multi-word locations.
+function locationPhrase(value: string) {
+    const words = tokenize(value).join(' ');
+    return words ? ` ${words} ` : '';
 }
 
 const saudiLocations = [...SAUDI_LOCATIONS, 'sa', 'sau', 'al ula', 'alula', 'عسير', 'علا', 'العلا', 'al khobar'];
@@ -63,12 +61,15 @@ const foreignLocations = ['thailand', 'bangkok', 'uae', 'united arab emirates', 
     'qatar', 'doha', 'kuwait', 'bahrain', 'oman', 'egypt', 'cairo', 'jordan', 'india',
     'united states', 'united kingdom', 'canada', 'germany', 'france', 'singapore',
     'الامارات', 'دبي', 'قطر', 'الكويت', 'البحرين', 'عمان', 'مصر', 'الاردن'];
+const saudiPhrases = saudiLocations.map(locationPhrase).filter(Boolean);
+const foreignPhrases = foreignLocations.map(locationPhrase).filter(Boolean);
 
 export function employerPostingLocation(posting: FeedPosting): 'saudi' | 'foreign' | 'unknown' {
-    if (matchesLocation(posting.location, saudiLocations)) {
+    const location = locationPhrase(posting.location);
+    if (containsAny(location, saudiPhrases)) {
         return locationConflict(posting.title, saudiLocations) ? 'unknown' : 'saudi';
     }
-    return matchesLocation(posting.location, foreignLocations) ? 'foreign' : 'unknown';
+    return containsAny(location, foreignPhrases) ? 'foreign' : 'unknown';
 }
 
 export function resolveEmployers(query: string, companies: Employer[]) {
@@ -99,12 +100,14 @@ export function searchPostings(rows: FeedPosting[], intent: FeedIntent, page: {
     const { exact, partial } = page.employerId ? { exact: new Set([page.employerId]), partial: new Set<string>() }
         : resolveEmployers(page.query ?? '', page.companies ?? []);
     const terms = deriveRoleTerms(page.employerId ? [] : roles);
+    const preferredLocations = (exact.size || partial.size) && intent.locations?.length
+        ? intent.locations.map(locationPhrase).filter(Boolean) : null;
     const filtered = rows.filter(row => {
         if (page.maxAgeDays !== undefined && !withinAgeWindow(row, page.maxAgeDays, Date.now())) return false;
         if (exact.size && !exact.has(row.companyId)) return false;
         if (exact.has(row.companyId) || partial.has(row.companyId)) {
             return employerPostingLocation(row) === 'saudi'
-                && (!intent.locations?.length || matchesLocation(row.location, intent.locations))
+                && (!preferredLocations || containsAny(locationPhrase(row.location), preferredLocations))
                 && !containsAny(normalizeText(row.title), excludedLevelTerms(intent.seniority));
         }
         return !dropReason(row, { ...intent, targetRoles: roles });
