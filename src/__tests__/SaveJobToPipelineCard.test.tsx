@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SaveJobToPipelineCard } from '@/components/sections/SaveJobToPipelineCard';
@@ -36,11 +36,32 @@ describe('SaveJobToPipelineCard', () => {
     render(<SaveJobToPipelineCard jobDescription="Pending job" />);
     const user = userEvent.setup();
     const update = await screen.findByRole('button', { name: /Update saved job/ });
+    expect(listJobApplications).toHaveBeenCalledWith('pending-id');
     expect(screen.getByLabelText('Notes')).toHaveValue('Recover me');
     await user.click(update);
     expect(updateJobApplication).toHaveBeenCalledWith('pending-id', expect.objectContaining({ notes: 'Recover me' }));
     expect(createJobApplication).not.toHaveBeenCalled();
   });
+  it('retains the draft after a dropped connection and retries only the saved ID', async () => {
+    localStorage.setItem('watheq:jobSaveDraft', JSON.stringify({
+      userId: 'user-123', jobDescription: 'Pending job', applicationId: 'pending-id', fields: { notes: 'Keep me' },
+    }));
+    const row = { id: 'pending-id', user_id: 'user-123', job_description: 'Pending job' } as JobApplication;
+    vi.mocked(listJobApplications)
+      .mockResolvedValueOnce({ data: [], error: 'Offline' })
+      .mockResolvedValueOnce({ data: [row], error: null });
+    render(<SaveJobToPipelineCard jobDescription="Pending job" />);
+    const alert = await screen.findByRole('alert');
+    expect(screen.getByLabelText('Notes')).toBeDisabled();
+    expect(localStorage.getItem('watheq:jobSaveDraft')).toContain('Keep me');
+    await userEvent.setup().click(within(alert).getByRole('button'));
+    expect(await screen.findByRole('button', { name: /Update saved job/ })).toBeEnabled();
+    expect(screen.getByLabelText('Notes')).toHaveValue('Keep me');
+    expect(vi.mocked(listJobApplications).mock.calls).toEqual([['pending-id'], ['pending-id']]);
+    expect(createJobApplication).not.toHaveBeenCalled();
+    expect(updateJobApplication).not.toHaveBeenCalled();
+  });
+
   beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); });
   it('does not attach a completed save after the current job changes', async () => {
     let finish!: (value: Awaited<ReturnType<typeof updateJobApplication>>) => void;

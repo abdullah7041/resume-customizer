@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createJobApplication, updateJobApplication } from './pipeline';
+import { createJobApplication, listJobApplications, updateJobApplication } from './pipeline';
 import { supabase } from './supabase';
 import { activatePrivateSession } from '@/lib/auth/privateSession';
 
@@ -38,6 +38,21 @@ describe('pipeline service', () => {
       error: null,
     });
   });
+  it('scopes a draft lookup to both the authenticated user and the requested application', async () => {
+    const lookup = buildBuilder({ data: [] });
+    supabase.from.mockReturnValueOnce(lookup);
+    expect(await listJobApplications('pending-id')).toEqual({ data: [], error: null });
+    expect(lookup.eq.mock.calls).toEqual([['user_id', 'user-123'], ['id', 'pending-id']]);
+  });
+
+  it('still lists the full pipeline in update order when no ID is supplied', async () => {
+    const list = buildBuilder({ data: [] });
+    supabase.from.mockReturnValueOnce(list);
+    await listJobApplications();
+    expect(list.eq.mock.calls).toEqual([['user_id', 'user-123']]);
+    expect(list.order).toHaveBeenCalledWith('updated_at', { ascending: false });
+  });
+
   it('rejects an account change before inserting a private job or note', async () => {
     let finish;
     supabase.auth.getUser.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));

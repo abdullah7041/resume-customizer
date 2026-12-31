@@ -125,7 +125,7 @@ export function SaveJobToPipelineCard({
       setRestoredDraft(true);
       if (!savedApplicationId && typeof draft.applicationId === 'string') {
         setRecoveryPending(true);
-        void listJobApplications().then(({ data, error }) => {
+        void listJobApplications(draft.applicationId).then(({ data, error }) => {
           if (!active || revision !== getPrivateSessionRevision()) return;
           const row = data.find(item => item.id === draft.applicationId && item.user_id === user?.id && item.job_description === jobDescription);
           setRecoveredId(!error && row ? row.id : null);
