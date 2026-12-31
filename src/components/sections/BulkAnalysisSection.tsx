@@ -572,10 +572,16 @@ export function BulkAnalysisSection({ jobDescription }: BulkAnalysisSectionProps
       }
       return;
     }
-    const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+    const libraries = await Promise.all([
       import('jspdf'),
       import('jspdf-autotable'),
-    ]);
+    ]).catch(() => null);
+    if (!libraries) {
+      setExportError(t('sections.bulk.pdfLoadFailed',
+        'Could not load the PDF tools. Reconnect and try exporting again. If it still fails, save your work before reloading the page.'));
+      return;
+    }
+    const [{ jsPDF }, { default: autoTable }] = libraries;
 
     // Create PDF document
     const doc = new jsPDF();
