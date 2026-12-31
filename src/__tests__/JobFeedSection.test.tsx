@@ -151,8 +151,8 @@ it('browses and reloads without requirements until a resume is available', async
   expect(mockVerifyFeedPosting).not.toHaveBeenCalled();
 });
 
-it.each(['requirements', 'profile', 'offline', 'profile error', 'no evidence', 'timeout', 'profile timeout'])(
-  'verifies one stable batch when the first CV arrives after browsing (%s)',
+it.each(['requirements', 'profile', 'offline', 'profile error', 'no evidence', 'timeout', 'profile timeout', 'reload'])(
+  'verifies one stable batch after a CV activation or feed refresh (%s)',
   async scenario => {
     const jobs = Array.from({ length: 12 }, (_, index) => posting({
       id: 'p' + index, postedAt: daysAgo((index + 1) / 24),
@@ -169,20 +169,27 @@ it.each(['requirements', 'profile', 'offline', 'profile error', 'no evidence', '
       if (scenario === 'profile error') return Promise.reject(new Error('Offline'));
       return slowProfile ? delayed(profile) : Promise.resolve(profile);
     });
+    const reload = scenario === 'reload';
+    if (reload) {
+      activateFirstResume();
+      mockRequirements.mockResolvedValueOnce(requirements);
+    }
     mockRequirements.mockImplementation(() => {
       if (scenario === 'offline') return Promise.reject(new Error('Offline'));
-      return scenario === 'requirements' || scenario === 'timeout' ? delayed(requirements) : Promise.resolve(requirements);
+      return reload || scenario === 'requirements' || scenario === 'timeout' ? delayed(requirements) : Promise.resolve(requirements);
     });
     render(<JobFeedSection />);
     await screen.findAllByText('Senior AI Engineer');
     if (scenario !== 'no evidence') mockActiveResume.mockReturnValue({ work: [{ description: 'Used SQL daily' }] });
-    act(activateFirstResume);
+    if (reload) await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Reload' })); });
+    else act(activateFirstResume);
     const button = await screen.findByRole('button', { name: 'Check jobs against my CV' });
     if (timeout) vi.useFakeTimers();
     try {
       await act(async () => { fireEvent.click(button); });
-      if (scenario === 'requirements' || slowProfile || timeout) {
+      if (reload || scenario === 'requirements' || slowProfile || timeout) {
         expect(mockVerifyFeedPosting).not.toHaveBeenCalled();
+        expect(screen.getByText(/checked against/)).toBeInTheDocument();
         if (timeout) {
           await act(() => vi.advanceTimersByTimeAsync(30_000));
           expect(mockVerifyFeedPosting).toHaveBeenCalledTimes(10);
@@ -190,7 +197,7 @@ it.each(['requirements', 'profile', 'offline', 'profile error', 'no evidence', '
         await act(async () => finish());
       }
       const firstTen = jobs.slice(0, 10).map(row => row.id);
-      const expected = scenario === 'profile' || scenario === 'requirements' ? ['p11', ...firstTen.slice(0, 9)] : firstTen;
+      const expected = reload || scenario === 'profile' || scenario === 'requirements' ? ['p11', ...firstTen.slice(0, 9)] : firstTen;
       expect(mockVerifyFeedPosting.mock.calls.map(([id]) => id)).toEqual(expected);
       expect(mockProfile).toHaveBeenCalledTimes(scenario === 'no evidence' ? 0 : 1);
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: /check 10 more/i })); });
@@ -201,6 +208,32 @@ it.each(['requirements', 'profile', 'offline', 'profile error', 'no evidence', '
     }
   },
 );
+
+it('discards a pending batch on CV switch and only retries a failed check on request', async () => {
+  mockListTracked.mockResolvedValue({ companies: [company], error: null });
+  mockListPostings.mockResolvedValue({ postings: [posting()], error: null });
+  mockActiveResume.mockReturnValue({ work: [{ description: 'Used SQL daily' }] });
+  let finish!: () => void;
+  mockProfile.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(null); }));
+  mockVerifyFeedPosting.mockResolvedValueOnce({ results: [], failures: [], error: 'offline' });
+  render(<JobFeedSection />);
+  await screen.findByText('Senior AI Engineer');
+  act(activateFirstResume);
+  const start = () => fireEvent.click(screen.getByRole('button', { name: 'Check jobs against my CV' }));
+  start();
+  const original = useResumeLibraryStore.getState().entries[0];
+  act(() => useResumeLibraryStore.setState({ activeResumeId: 'other', entries: [
+    original, { ...original, id: 'other', fingerprint: 'two', plainText: 'Other CV' },
+  ] }));
+  await act(async () => finish());
+  expect(mockVerifyFeedPosting).not.toHaveBeenCalled();
+  start();
+  const retry = await screen.findByRole('button', { name: 'Retry failed checks' });
+  expect(mockVerifyFeedPosting).toHaveBeenCalledTimes(1);
+  await act(async () => { fireEvent.click(retry); });
+  expect(mockVerifyFeedPosting.mock.calls.map(([id, resumes]) => [id, resumes[0].id]))
+    .toEqual([['p1', 'other'], ['p1', 'other']]);
+});
 
 it('keeps title matching when a requirements refresh fails and an older response arrives late', async () => {
   activateFirstResume();

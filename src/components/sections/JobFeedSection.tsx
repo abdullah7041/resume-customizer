@@ -107,22 +107,22 @@ export function JobFeedSection({ onMatchPosting }: JobFeedSectionProps) {
   const verificationKey = useCallback((postingId: string) => `${postingId}:${resumeVerificationKey}`, [resumeVerificationKey]);
   const evidenceInput = JSON.stringify({ sources: candidateEvidence(resume), claimedSkills: (resume?.skills ?? []).flatMap((skill) => [skill.name, ...skill.keywords ?? []]).filter(Boolean).slice(0, 100) });
   const [profileResult, setProfileResult] = useState<{ key: string; input: string; profile: CandidateProfile | null } | null>(null);
-  const [requirements, setRequirements] = useState<Record<string, JobRequirements>>({});
+  // Undefined while loading. An empty map means title-only ranking is final.
+  const [requirements, setRequirements] = useState<Record<string, JobRequirements>>();
   const requirementsRevision = useRef(0);
   const deferredRequirements = useRef<(() => void) | null>(null);
-  const [requirementsStatus, setRequirementsStatus] = useState<'eager' | 'deferred' | 'ready'>('eager');
   const [fallbackKey, setFallbackKey] = useState<string | null>(null);
   useEffect(() => {
     if (activeLibraryResume) deferredRequirements.current?.();
   }, [activeLibraryResume]);
-  const deferred = requirementsStatus !== 'eager';
-  const hasProfileResult = profileResult?.input === evidenceInput && (!deferred || profileResult.key === resumeVerificationKey);
-  const useTitleOnly = deferred && fallbackKey === resumeVerificationKey;
-  const profile = verificationRequested && hasProfileResult && !useTitleOnly ? profileResult.profile : null;
+  const hasProfileResult = profileResult?.input === evidenceInput && profileResult.key === resumeVerificationKey;
+  const titleOnly = fallbackKey === resumeVerificationKey;
+  const profile = verificationRequested && hasProfileResult && !titleOnly ? profileResult.profile : null;
   // A late ranking change can replace the first ten jobs after checks have
-  // started. For a newly added CV, resolve the ranking before dispatching.
-  const waitingForRanking = deferred && verificationRequested && !useTitleOnly &&
-    (!hasProfileResult || (profile !== null && requirementsStatus === 'deferred'));
+  // started. Bound the wait to the profile request timeout and ignore late
+  // ranking data for that verification key after falling back to title matches.
+  const waitingForRanking = verificationRequested && !titleOnly &&
+    (!hasProfileResult || (profile !== null && !requirements));
   useEffect(() => {
     if (!waitingForRanking) return;
     const timer = setTimeout(() => setFallbackKey(resumeVerificationKey), 25_000);
@@ -373,19 +373,16 @@ export function JobFeedSection({ onMatchPosting }: JobFeedSectionProps) {
       // Only a library resume can enable evidence-based ranking. Keep the
       // existing prefetch for those users, otherwise defer until the first CV.
       const revision = ++requirementsRevision.current;
-      setRequirements({});
-      const library = useResumeLibraryStore.getState();
-      const eager = library.entries.some(entry => entry.id === library.activeResumeId);
-      setRequirementsStatus(eager ? 'eager' : 'deferred');
+      setRequirements(undefined);
       const fetchRequirements = () => {
         deferredRequirements.current = null;
         void loadJobRequirements(open.map(posting => posting.id)).catch(() => null).then(result => {
           if (revision !== requirementsRevision.current) return;
-          if (result?.data && !result.error) setRequirements(result.data.requirements);
-          if (!eager) setRequirementsStatus('ready');
+          setRequirements(result?.data && !result.error ? result.data.requirements : {});
         });
       };
-      if (eager) fetchRequirements();
+      const library = useResumeLibraryStore.getState();
+      if (library.entries.some(entry => entry.id === library.activeResumeId)) fetchRequirements();
       else deferredRequirements.current = fetchRequirements;
       setFeedStateMap(state);
       setLastSeenAt(seen);
