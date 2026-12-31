@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildFeed } from '@/lib/jobs/score';
-import { candidateEvidence, extractRequirements, groundProfile } from '@/lib/jobs/evidence';
+import { candidateEvidence, extractRequirements, groundProfile, recommend } from '@/lib/jobs/evidence';
+import * as normalization from '@/lib/jobs/normalize';
 import { crawlProgress } from '@/lib/jobs/boardFreshness';
 import type { FeedPosting } from '@/lib/jobs/types';
 
@@ -9,6 +10,26 @@ const sources = [{ id: 'work:0', text: 'Built Power BI dashboards and automated 
 const profile = { capabilities: [{ skill: 'Power BI', aliases: ['Power BI'], sourceId: 'work:0', evidence: sources[0].text }, { skill: 'SQL', aliases: ['SQL'], sourceId: 'work:0', evidence: sources[0].text }] };
 
 describe('evidence recommendations', () => {
+  it('matches overlapping reasons and repeated lines with one normalization per input', () => {
+    const capabilities = [
+      { ...profile.capabilities[0], aliases: ['تحليل البيانات'] },
+      { ...profile.capabilities[1], aliases: ['C++'] },
+    ];
+    const lines = ['SQL / POWER-BI', 'تَحْلِيل البَيانات', 'Write C++', 'Write C++'];
+    const normalize = vi.spyOn(normalization, 'normalizeText');
+    try {
+      const result = recommend({ capabilities }, { available: true, lines });
+      expect(result).toEqual({ kind: 'strong', reasons: capabilities, gaps: [] });
+      expect(normalize).toHaveBeenCalledTimes(lines.length + 4);
+    } finally {
+      normalize.mockRestore();
+    }
+  });
+  it('keeps original gap order and duplicates and respects skill boundaries', () => {
+    const lines = ['Use NoSQL', 'Use NoSQL', 'Learn SQL.', 'Learn C#', 'Build SQL reports'];
+    const result = recommend(profile, { available: true, lines });
+    expect(result).toEqual({ kind: 'adjacent', reasons: [profile.capabilities[1]], gaps: lines.slice(0, 3) });
+  });
   it('keeps an adjacent title based on demonstrated work and exposes unknown requirements', () => {
     const requirements = extractRequirements('Requirements:\nBuild Power BI dashboards\nWrite SQL reports\nMust hold PMP certification');
     const feed = buildFeed([posting], { targetRoles: ['Data Analyst'] }, { profile, requirements: { p: requirements } });
