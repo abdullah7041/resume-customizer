@@ -20,6 +20,19 @@ describe('free job alerts', () => {
   expect(selectAlertPostings(jobs, intent, new Set(), now)).toEqual([jobs[1]]);
   expect(selectAlertPostings(jobs, { targetRoles: ['Senior'] }, new Set(), now)).toEqual(jobs);
  });
+ it('isolates Arabic discipline and generic role matches between subscribers', () => {
+  const jobs = [
+   { ...posting, id: 'data', title: 'مهندس بيانات' },
+   { ...posting, id: 'power', title: 'مهندس كهرباء' },
+   { ...posting, id: 'tax', title: 'محلل ضرائب' },
+  ];
+  const first = { targetRoles: ['مهندس بيانات', 'محلل'] };
+  const second = { targetRoles: ['مهندس كهرباء'] };
+  const ids = (intent: typeof first) => selectAlertPostings(jobs, intent, new Set(), now).map(job => job.id);
+  expect(ids(first)).toEqual(['data', 'tax']);
+  expect(ids(second)).toEqual(['power']);
+  expect(ids(first)).toEqual(['data', 'tax']);
+ });
  it('escapes email content and excludes unsafe application links', () => {
   const mail = renderJobAlert([posting], 'ar', 'https://watheqai.app', 'abc');
   expect(mail.html).toContain('&lt;Co&gt;'); expect(mail.html).toContain('dir="rtl"');
