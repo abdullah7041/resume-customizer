@@ -1,11 +1,12 @@
 import { withinAgeWindow } from '../../src/lib/jobs/age.js';
-import { dropReason } from '../../src/lib/jobs/filters.js';
+import { createPostingFilter } from '../../src/lib/jobs/filters.js';
 import type { FeedIntent, FeedPosting } from '../../src/lib/jobs/types.js';
 
 export function selectAlertPostings(postings: FeedPosting[], intent: FeedIntent, excluded: Set<string>, now = Date.now()) {
   if (!intent.targetRoles.some(role => role.trim())) return [];
+  const filterPosting = createPostingFilter(intent);
   return postings.filter(posting => !excluded.has(posting.id) && withinAgeWindow(posting, 1, now)
-    && !dropReason(posting, intent) && /^https?:\/\//i.test(posting.applyUrl))
+    && !filterPosting(posting) && /^https?:\/\//i.test(posting.applyUrl))
     .sort((a, b) => (b.postedAt ?? '').localeCompare(a.postedAt ?? ''));
 }
 export function canRetryDelivery(createdAt: string, now = Date.now()) {
