@@ -62,6 +62,25 @@ describe('SaveJobToPipelineCard', () => {
     expect(updateJobApplication).not.toHaveBeenCalled();
   });
 
+  it('keeps a draft locked if the saved job changed while offline', async () => {
+    const draft = JSON.stringify({
+      userId: 'user-123', jobDescription: 'Pending job', applicationId: 'pending-id', fields: { notes: 'Keep me' },
+    });
+    localStorage.setItem('watheq:jobSaveDraft', draft);
+    const changed = { id: 'pending-id', user_id: 'user-123', job_description: 'Different job' } as JobApplication;
+    vi.mocked(listJobApplications)
+      .mockResolvedValueOnce({ data: [], error: 'Offline' })
+      .mockResolvedValueOnce({ data: [changed], error: null });
+    render(<SaveJobToPipelineCard jobDescription="Pending job" />);
+    await userEvent.setup().click(within(await screen.findByRole('alert')).getByRole('button'));
+    expect(listJobApplications).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByLabelText('Notes')).toBeDisabled();
+    expect(localStorage.getItem('watheq:jobSaveDraft')).toBe(draft);
+    expect(createJobApplication).not.toHaveBeenCalled();
+    expect(updateJobApplication).not.toHaveBeenCalled();
+  });
+
   beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); });
   it('does not attach a completed save after the current job changes', async () => {
     let finish!: (value: Awaited<ReturnType<typeof updateJobApplication>>) => void;
