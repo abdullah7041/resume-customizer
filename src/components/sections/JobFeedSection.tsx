@@ -106,24 +106,41 @@ export function JobFeedSection({ onMatchPosting }: JobFeedSectionProps) {
   const verificationRequested = Boolean(resumeVerificationKey && requestedResumeKey === resumeVerificationKey);
   const verificationKey = useCallback((postingId: string) => `${postingId}:${resumeVerificationKey}`, [resumeVerificationKey]);
   const evidenceInput = JSON.stringify({ sources: candidateEvidence(resume), claimedSkills: (resume?.skills ?? []).flatMap((skill) => [skill.name, ...skill.keywords ?? []]).filter(Boolean).slice(0, 100) });
-  const [profileResult, setProfileResult] = useState<{ input: string; profile: CandidateProfile | null } | null>(null);
+  const [profileResult, setProfileResult] = useState<{ key: string; input: string; profile: CandidateProfile | null } | null>(null);
   const [requirements, setRequirements] = useState<Record<string, JobRequirements>>({});
   const requirementsRevision = useRef(0);
   const deferredRequirements = useRef<(() => void) | null>(null);
+  const [requirementsStatus, setRequirementsStatus] = useState<'eager' | 'deferred' | 'ready'>('eager');
+  const [fallbackKey, setFallbackKey] = useState<string | null>(null);
   useEffect(() => {
     if (activeLibraryResume) deferredRequirements.current?.();
   }, [activeLibraryResume]);
-  const profile = verificationRequested && profileResult?.input === evidenceInput ? profileResult.profile : null;
+  const deferred = requirementsStatus !== 'eager';
+  const hasProfileResult = profileResult?.input === evidenceInput && (!deferred || profileResult.key === resumeVerificationKey);
+  const useTitleOnly = deferred && fallbackKey === resumeVerificationKey;
+  const profile = verificationRequested && hasProfileResult && !useTitleOnly ? profileResult.profile : null;
+  // A late ranking change can replace the first ten jobs after checks have
+  // started. For a newly added CV, resolve the ranking before dispatching.
+  const waitingForRanking = deferred && verificationRequested && !useTitleOnly &&
+    (!hasProfileResult || (profile !== null && requirementsStatus === 'deferred'));
+  useEffect(() => {
+    if (!waitingForRanking) return;
+    const timer = setTimeout(() => setFallbackKey(resumeVerificationKey), 25_000);
+    return () => clearTimeout(timer);
+  }, [waitingForRanking, resumeVerificationKey]);
   useEffect(() => {
     if (!verificationRequested) return;
     let cancelled = false;
     const input = JSON.parse(evidenceInput) as Parameters<typeof loadCandidateProfile> extends [infer S, infer C] ? { sources: S; claimedSkills: C } : never;
-    if (input.sources.length === 0) return;
-    void loadCandidateProfile(input.sources, input.claimedSkills).then((result) => {
-      if (!cancelled) setProfileResult({ input: evidenceInput, profile: result ? groundProfile(result, input.sources) : null });
-    });
+    const finish = (profile: CandidateProfile | null) => {
+      if (!cancelled) setProfileResult({ key: resumeVerificationKey, input: evidenceInput, profile });
+    };
+    if (!input.sources.length) finish(null);
+    else void loadCandidateProfile(input.sources, input.claimedSkills)
+      .then(result => finish(result ? groundProfile(result, input.sources) : null))
+      .catch(() => finish(null));
     return () => { cancelled = true; };
-  }, [evidenceInput, verificationRequested]);
+  }, [evidenceInput, verificationRequested, resumeVerificationKey]);
 
   const [companies, setCompanies] = useState<TrackedCompany[]>([]);
   const [postings, setPostings] = useState<FeedPosting[]>([]);
@@ -357,16 +374,18 @@ export function JobFeedSection({ onMatchPosting }: JobFeedSectionProps) {
       // existing prefetch for those users, otherwise defer until the first CV.
       const revision = ++requirementsRevision.current;
       setRequirements({});
+      const library = useResumeLibraryStore.getState();
+      const eager = library.entries.some(entry => entry.id === library.activeResumeId);
+      setRequirementsStatus(eager ? 'eager' : 'deferred');
       const fetchRequirements = () => {
         deferredRequirements.current = null;
-        void loadJobRequirements(open.map(posting => posting.id)).then(({ data, error }) => {
-          if (revision === requirementsRevision.current && !error && data) {
-            setRequirements(data.requirements);
-          }
-        }).catch(() => { /* Title filtering remains available if the session changed. */ });
+        void loadJobRequirements(open.map(posting => posting.id)).catch(() => null).then(result => {
+          if (revision !== requirementsRevision.current) return;
+          if (result?.data && !result.error) setRequirements(result.data.requirements);
+          if (!eager) setRequirementsStatus('ready');
+        });
       };
-      const library = useResumeLibraryStore.getState();
-      if (library.entries.some(entry => entry.id === library.activeResumeId)) fetchRequirements();
+      if (eager) fetchRequirements();
       else deferredRequirements.current = fetchRequirements;
       setFeedStateMap(state);
       setLastSeenAt(seen);
@@ -513,7 +532,7 @@ export function JobFeedSection({ onMatchPosting }: JobFeedSectionProps) {
   );
   // Relative-time refreshes rebuild `feed` every minute; IDs, not array identity,
   // determine whether the verification batch actually changed.
-  const verificationCandidateIdsKey = JSON.stringify(verificationCandidates.map(scored => scored.posting.id));
+  const verificationCandidateIdsKey = waitingForRanking ? '[]' : JSON.stringify(verificationCandidates.map(scored => scored.posting.id));
 
   useEffect(() => {
     const postingIds = JSON.parse(verificationCandidateIdsKey) as string[];
