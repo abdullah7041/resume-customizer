@@ -205,9 +205,9 @@ export async function updateJobApplication(
 }
 
 /**
- * List all job applications for the authenticated user.
+ * List the authenticated user's applications, optionally scoped to one saved draft.
  */
-export async function listJobApplications(): Promise<{
+export async function listJobApplications(applicationId?: string): Promise<{
   data: JobApplication[];
   error: string | null;
 }> {
@@ -223,11 +223,13 @@ export async function listJobApplications(): Promise<{
     }
     assertPrivateSession(revision, user.id);
 
-    const { data, error } = await supabase
+    const query = supabase
       .from(TABLE)
       .select('*')
-      .eq('user_id', user.id)
-      .order('updated_at', { ascending: false });
+      .eq('user_id', user.id);
+    const { data, error } = await (applicationId === undefined
+      ? query.order('updated_at', { ascending: false })
+      : query.eq('id', applicationId));
 
     if (error) {
       console.warn('[PipelineService] listJobApplications error:', summarizeError(error));
