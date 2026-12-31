@@ -1,8 +1,40 @@
 import { expect, it } from 'vitest';
-import { classifyEmployer, searchPostings } from '../job-search.js';
+import { classifyEmployer, employerPostingLocation, searchPostings } from '../job-search.js';
 import classifications from '../../../src/lib/jobs/employer-classifications.json';
 import verifiedEmployers from '../../../research/job-catalogue-verified-2026-11-16.json';
 import type { FeedPosting } from '../../../src/lib/jobs/types.js';
+
+it.each([
+ ['Riyadh, SA', 'Analyst', 'saudi'],
+ ['جِدَّة', 'Analyst', 'saudi'],
+ ['Al-Ula', 'Analyst', 'saudi'],
+ ['K.S.A.', 'Analyst', 'saudi'],
+ ['USA', 'Analyst', 'unknown'],
+ ['SaudiX', 'Analyst', 'unknown'],
+ ['Dubai-based', 'Analyst', 'foreign'],
+ ['United Arab Emirates', 'Analyst', 'foreign'],
+ ['دُبَي', 'Analyst', 'foreign'],
+ ['Dubai / Riyadh', 'Analyst', 'saudi'],
+ ['Riyadh', 'Based in Dubai', 'unknown'],
+ ['Riyadh', 'Based in Riyadh', 'saudi'],
+ ['Riyadh', 'Relocate to Riyadh', 'unknown'],
+ ['2 Locations', 'Analyst', 'unknown'],
+ ['---', 'Analyst', 'unknown'],
+])('classifies %s with title %s as %s', (location, title, expected) => {
+ expect(employerPostingLocation({ location, title } as FeedPosting)).toBe(expected);
+});
+
+it('keeps employer location preferences separate across repeated searches', () => {
+ const rows = ['Al-Ula', 'Jeddah', 'Al-Ula'].map((location, i) => ({
+  id: String(i), companyId: 'a', title: 'Analyst', location, firstSeenAt: '2026-11-16', postedAt: null,
+ } as FeedPosting));
+ const find = (locations: string[]) => searchPostings(rows, { targetRoles: [], locations },
+  { employerId: 'a', offset: 0, limit: 10 }).postings.map(row => row.id);
+ expect(find(['Al Ula'])).toEqual(['0', '2']);
+ expect(find(['Jeddah'])).toEqual(['1']);
+ expect(find(['---'])).toEqual([]);
+ expect(find(['Al Ula'])).toEqual(['0', '2']);
+});
 it('filters and ranks before pagination, without requiring a follow', () => {
  const rows = ['Risk Engineer', 'AI Engineer', 'AI Product Engineer'].map((title, i) => ({id: String(i), title, location:'Riyadh', firstSeenAt:'2026-11-16T00:00:00Z', postedAt:null} as FeedPosting));
  const first = searchPostings(rows, {targetRoles:['AI Product Engineer']}, {offset:0, limit:1});
