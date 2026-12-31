@@ -20,15 +20,19 @@ const STATUS_OPTIONS: JobApplicationStatus[] = [
   'withdrawn',
 ];
 
-function formatDate(dateString: string, locale: string) {
+function createDateFormatter(locale: string) {
   try {
-    return new Date(dateString).toLocaleDateString(locale === 'ar' ? 'ar-SA' : 'en-US', {
+    const formatter = new Intl.DateTimeFormat(locale === 'ar' ? 'ar-SA' : 'en-US', {
       year: 'numeric',
       month: 'short',
       day: 'numeric',
     });
+    return (dateString: string) => {
+      const date = new Date(dateString);
+      return Number.isNaN(date.getTime()) ? date.toString() : formatter.format(date);
+    };
   } catch {
-    return dateString;
+    return (dateString: string) => dateString;
   }
 }
 
@@ -60,6 +64,7 @@ export function PipelineSection() {
   const [expandedJobId, setExpandedJobId] = useState<string | null>(null);
 
   const locale = i18n.language;
+  const formatDate = useMemo(() => createDateFormatter(locale), [locale]);
 
   const loadJobs = useCallback(async () => {
     if (!user) return;
@@ -333,7 +338,7 @@ export function PipelineSection() {
               )}
 
               <p className="mt-2 text-[10px] text-gray-400">
-                {t('common.updated', 'Updated')}: {formatDate(job.updated_at, locale)}
+                {t('common.updated', 'Updated')}: {formatDate(job.updated_at)}
               </p>
 
               {deleteConfirmId === job.id && (
