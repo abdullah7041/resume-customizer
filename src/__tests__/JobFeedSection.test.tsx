@@ -189,7 +189,9 @@ it.each(['requirements', 'profile', 'offline', 'profile error', 'no evidence', '
       await act(async () => { fireEvent.click(button); });
       if (reload || scenario === 'requirements' || slowProfile || timeout) {
         expect(mockVerifyFeedPosting).not.toHaveBeenCalled();
-        expect(screen.getByText(/checked against/)).toBeInTheDocument();
+        const message = screen.getByText('Preparing your job list. This may take up to 25 seconds.');
+        expect(message.closest('[role="status"]')).toHaveAttribute('aria-live', 'polite');
+        expect(screen.queryByText(/checked against/)).not.toBeInTheDocument();
         if (timeout) {
           await act(() => vi.advanceTimersByTimeAsync(30_000));
           expect(mockVerifyFeedPosting).toHaveBeenCalledTimes(10);
@@ -199,6 +201,8 @@ it.each(['requirements', 'profile', 'offline', 'profile error', 'no evidence', '
       const firstTen = jobs.slice(0, 10).map(row => row.id);
       const expected = reload || scenario === 'profile' || scenario === 'requirements' ? ['p11', ...firstTen.slice(0, 9)] : firstTen;
       expect(mockVerifyFeedPosting.mock.calls.map(([id]) => id)).toEqual(expected);
+      expect(screen.getByText(/checked against/)).toBeInTheDocument();
+      expect(screen.queryByText(/Preparing your job list/)).not.toBeInTheDocument();
       expect(mockProfile).toHaveBeenCalledTimes(scenario === 'no evidence' ? 0 : 1);
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: /check 10 more/i })); });
       expect(mockVerifyFeedPosting).toHaveBeenCalledTimes(12);

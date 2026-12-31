@@ -1008,16 +1008,22 @@ export function JobFeedSection({ onMatchPosting }: JobFeedSectionProps) {
             )}
             {verificationRequested && activeLibraryResume && (
               <div className="mt-2 space-y-1 text-sm text-muted-foreground" role="status" aria-live="polite">
-                <p className="tabular-nums">
-                  {t('jobFeed.verification.progress', '{{checked}} of {{total}} checked against {{name}}', {
-                    checked: verificationChecked, total: verificationCandidates.length, name: activeLibraryResume.name,
-                  })}
-                </p>
-                <p className="tabular-nums">{t('jobFeed.verification.verifiedCount', '{{count}} medium/high matches confirmed', { count: verifiedKept.filter(row => row.bestMatch && verificationCandidates.some(candidate => candidate.posting.id === row.posting.id)).length })}</p>
-                {verificationPending > 0 && verificationSlow && (
-                  <p>{t('jobFeed.verification.slow', 'Verification is taking longer than usual. Results appear as each check finishes.')}</p>
+                {waitingForRanking ? (
+                  <p>{t('jobFeed.verification.preparing', 'Preparing your job list. This may take up to 25 seconds.')}</p>
+                ) : (
+                  <>
+                    <p className="tabular-nums">
+                      {t('jobFeed.verification.progress', '{{checked}} of {{total}} checked against {{name}}', {
+                        checked: verificationChecked, total: verificationCandidates.length, name: activeLibraryResume.name,
+                      })}
+                    </p>
+                    <p className="tabular-nums">{t('jobFeed.verification.verifiedCount', '{{count}} medium/high matches confirmed', { count: verifiedKept.filter(row => row.bestMatch && verificationCandidates.some(candidate => candidate.posting.id === row.posting.id)).length })}</p>
+                    {verificationPending > 0 && verificationSlow && (
+                      <p>{t('jobFeed.verification.slow', 'Verification is taking longer than usual. Results appear as each check finishes.')}</p>
+                    )}
+                    {verificationFailed > 0 && <p>{t('jobFeed.verification.failed', '{{count}} checks failed.', { count: verificationFailed })}</p>}
+                  </>
                 )}
-                {verificationFailed > 0 && <p>{t('jobFeed.verification.failed', '{{count}} checks failed.', { count: verificationFailed })}</p>}
               </div>
             )}
           </div>
