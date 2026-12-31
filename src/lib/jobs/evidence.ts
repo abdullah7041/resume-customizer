@@ -29,15 +29,31 @@ export function groundProfile(profile: CandidateProfile, sources: EvidenceSource
 
 export { extractRequirements } from '../../../netlify/lib/job-requirements';
 
-function phraseIn(text: string, phrase: string): boolean {
-  const normalized = normalizeText(phrase).trim();
-  return normalized.length >= 2 && ` ${normalizeText(text).replace(/[^\p{L}\p{N}+#.]+/gu, ' ')} `.includes(` ${normalized.replace(/[^\p{L}\p{N}+#.]+/gu, ' ')} `);
+function paddedPhrase(normalized: string): string {
+  return ` ${normalized.replace(/[^\p{L}\p{N}+#.]+/gu, ' ')} `;
 }
 
 export function recommend(profile: CandidateProfile, requirements?: JobRequirements): Recommendation {
   if (!requirements?.available || requirements.lines.length === 0) return { kind: 'unknown', reasons: [], gaps: [] };
-  const reasons = profile.capabilities.filter((capability) => requirements.lines.some((line) => [capability.skill, ...capability.aliases].some((alias) => phraseIn(line, alias))));
-  const gaps = requirements.lines.filter((line) => !reasons.some((capability) => [capability.skill, ...capability.aliases].some((alias) => phraseIn(line, alias))));
+  const lines = requirements.lines.map((line) => paddedPhrase(normalizeText(line)));
+  const covered = lines.map(() => false);
+  const reasons = profile.capabilities.filter((capability) => {
+    const phrases = [capability.skill, ...capability.aliases]
+      .map(normalizeText)
+      .filter((phrase) => phrase.length >= 2)
+      .map(paddedPhrase);
+    // A capability may cover several requirements, and a line may support several reasons.
+    let matched = false;
+    lines.forEach((line, index) => {
+      if (matched && covered[index]) return;
+      if (phrases.some((phrase) => line.includes(phrase))) {
+        matched = true;
+        covered[index] = true;
+      }
+    });
+    return matched;
+  });
+  const gaps = requirements.lines.filter((_, index) => !covered[index]);
   // Relevance is a discovery signal, never a qualification verdict or a Match score.
   return { kind: reasons.length >= 2 && gaps.length === 0 ? 'strong' : reasons.length > 0 ? 'adjacent' : 'unknown', reasons, gaps: gaps.slice(0, 3) };
 }
