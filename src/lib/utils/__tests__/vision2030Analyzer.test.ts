@@ -100,6 +100,17 @@ describe('Vision 2030 Analyzer', () => {
             expect(result.matchedSkills.some(s => s.skillNameEn === 'Data Analytics')).toBe(true);
         });
 
+        it('matches mixed-language phrases across separators while preserving the source context', () => {
+            const resume = 'Power--BI, ذكاء\t اصطناعي (AWS) cloudy';
+            const result = analyzeVision2030Alignment(resume, 'ar');
+
+            expect(result.matchedSkills.map(skill => skill.matchedKeyword)).toEqual([
+                'aws', 'power bi', 'ذكاء اصطناعي',
+            ]);
+            expect(result.matchedSkills.find(skill => skill.matchedKeyword === 'power bi')?.context)
+                .toBe('...Power--BI, ذكاء\t اصطناعي (AWS) cloudy...');
+        });
+
         it('prevents false positives with word boundaries', () => {
             // "cloud" should match "cloud," but not "cloudy" or "cloudiness"
             // Note: The mock data has "cloud" as a keyword. 

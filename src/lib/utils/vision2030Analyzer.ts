@@ -55,9 +55,8 @@ export interface SectorScore {
  * Uses word boundary matching to prevent false positives
  * For multi-word phrases, uses lenient matching to handle whitespace/hyphen variations
  */
-function findKeywordMatch(text: string, keyword: string): { found: boolean; index: number } {
+function findKeywordMatch(text: string, phraseText: string, keyword: string): { found: boolean; index: number } {
   const keywordLower = keyword.toLowerCase();
-  const textLower = text.toLowerCase();
 
   // For single words, use word boundary regex
   if (!keywordLower.includes(' ')) {
@@ -71,9 +70,7 @@ function findKeywordMatch(text: string, keyword: string): { found: boolean; inde
     // For multi-word phrases, use simple includes (more lenient)
     // This catches "Power BI" even if formatted as "Power  BI" or "Power-BI"
     const normalizedKeyword = keywordLower.replace(/[\s-]+/g, ' ').trim();
-    const normalizedText = textLower.replace(/[\s-]+/g, ' ');
-
-    const index = normalizedText.indexOf(normalizedKeyword);
+    const index = phraseText.indexOf(normalizedKeyword);
     if (index !== -1) {
       return { found: true, index };
     }
@@ -87,6 +84,8 @@ export function analyzeVision2030Alignment(
   language: 'en' | 'ar' = 'en'
 ): Vision2030Analysis {
   const normalizedText = resumeText.toLowerCase();
+  // Collapse separators once for phrase searches. Single words still use the original boundaries.
+  const phraseText = normalizedText.replace(/[\s-]+/g, ' ');
   const matchedSkills: MatchedSkill[] = [];
   const sectorScores: Map<string, { matches: number; totalWeight: number; maxWeight: number }> = new Map();
 
@@ -105,7 +104,7 @@ export function analyzeVision2030Alignment(
 
     for (const keyword of keywords) {
       // Use strict word-boundary matching to prevent false positives
-      const matchResult = findKeywordMatch(normalizedText, keyword);
+      const matchResult = findKeywordMatch(normalizedText, phraseText, keyword);
 
       if (matchResult.found && !matchedSkillNames.has(skill.nameEn)) {
         // Extract context (surrounding text)
