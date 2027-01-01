@@ -4,6 +4,7 @@
     "subtitle": "New roles from the company boards you follow, matched against your target role.",
     "verification": {
       "start": "Check jobs against my CV",
+      "preparing": "Preparing your job list. This may take up to 25 seconds.",
       "checking": "Checking {{count}} shortlisted roles against your saved resumes…",
       "progress": "{{checked}} of {{total}} checked against {{name}}",
       "verifiedCount": "{{count}} medium/high matches confirmed",
