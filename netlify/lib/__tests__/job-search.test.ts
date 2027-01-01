@@ -45,6 +45,49 @@ it('filters and ranks before pagination, without requiring a follow', () => {
  expect(second.nextOffset).toBeNull();
 });
 
+function posting(id: string, title: string, overrides: Partial<FeedPosting> = {}): FeedPosting {
+ return { id, title, companyId: 'other', companyName: 'Other', location: 'Riyadh',
+  firstSeenAt: '2026-11-16', postedAt: null, applyUrl: 'https://example.invalid/' + id, ...overrides };
+}
+
+it('filters each role separately but uses all unique terms to rank mixed-language matches', () => {
+ const rows = [
+  posting('a', 'Engineer'),
+  posting('b', 'AI Researcher', { postedAt: '2026-11-17' }),
+  posting('c', 'محلل بيانات'),
+  posting('d', 'AI Engineer'),
+  posting('e', 'AI Engineer', { location: 'Dubai' }),
+  posting('f', 'AI Engineer', { postedAt: '2026-11-18' }),
+  posting('g', 'Junior AI Engineer'),
+ ];
+ const result = searchPostings(rows, { targetRoles: ['Unrelated'] },
+  { offset: 0, limit: 10, query: 'AI Engineer، محلل بيانات, AI Engineer' });
+ expect(result).toEqual({ postings: [rows[5], rows[2], rows[3], rows[1]], nextOffset: null });
+ expect(result.postings[0]).toBe(rows[5]);
+ expect(Object.keys(result.postings[0]).sort()).toEqual(Object.keys(posting('', '')).sort());
+});
+
+it('ranks partial employer and role results together before removing duplicate URLs and paging', () => {
+ const companies = [{ id: 'company', display_name: 'Data Labs', source: 'example', token: 'labs' }];
+ const rows = [
+  posting('a', 'Designer', { companyId: 'company', applyUrl: 'https://example.invalid/same' }),
+  posting('b', 'Data Analyst', { applyUrl: 'https://example.invalid/same' }),
+  posting('c', 'Accountant', { companyId: 'company' }),
+  posting('d', 'Designer'),
+ ];
+ const page = { query: 'Data', companies, offset: 0, limit: 1 };
+ expect(searchPostings(rows, { targetRoles: [] }, page)).toEqual({ postings: [rows[1]], nextOffset: 1 });
+ expect(searchPostings(rows, { targetRoles: [] }, { ...page, offset: 1 }))
+  .toEqual({ postings: [rows[2]], nextOffset: null });
+});
+
+it('orders explicit employer results by date then ID, regardless of target roles', () => {
+ const rows = [posting('b', 'Data Engineer'), posting('a', 'Designer'),
+  posting('c', 'Accountant', { postedAt: '2026-11-17' })];
+ expect(searchPostings(rows, { targetRoles: ['Data Engineer'] }, { employerId: 'other', offset: 0, limit: 10 }))
+  .toEqual({ postings: [rows[2], rows[1], rows[0]], nextOffset: null });
+});
+
 it('covers exactly the 30 verified ATS identities with dated primary evidence and sectors', () => {
  expect(Object.keys(classifications).sort()).toEqual(verifiedEmployers.map(row => `${row.source}:${row.token}`).sort());
  for (const [key, entry] of Object.entries(classifications)) {
