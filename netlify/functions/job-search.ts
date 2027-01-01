@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { withRateLimit } from '../lib/rate-limiter.js';
 import { getSupabaseClient } from '../lib/supabase-client.js';
 import { classifyEmployer, employerPostingLocation, FEED_MATCH_CONTRACT, resolveEmployers, searchPostings } from '../lib/job-search.js';
+import { cataloguePostingBatches } from '../lib/catalogue-postings.js';
 import { initSentry, captureError } from '../lib/sentry.js';
 import type { CompanyLookup, FeedPosting } from '../../src/lib/jobs/types.js';
 import { normalizeText } from '../../src/lib/jobs/normalize.js';
@@ -172,13 +173,10 @@ const baseHandler: Handler = async (event) => {
         const unresolvedCompanies = new Set<string>();
         if (!parsed.data.query && !parsed.data.targetRoles.length) return json(200, {postings:[], nextOffset:null, companies});
         const postings: FeedPosting[] = [];
-        // ponytail: scan lightweight catalogue rows server-side; move ranking to a SQL RPC if catalogue latency approaches the function budget.
-        // Keep descriptions on demand. Process server-side so the browser only receives a result page.
-        for (let offset = 0; ids.length; offset += 500) {
-            const result = await db.from('job_postings').select('id,company_id,title,location,apply_url,posted_at,publication_kind,publication_precision,first_seen_at,last_seen_at').in('company_id', ids).is('closed_at', null).order('id').range(offset, offset + 499);
-            if (result.error)
-                throw result.error;
-            for (const row of result.data ?? []) {
+        // Employer status needs all open vacancies, even those outside the requested window.
+        const ageLimit = matched.size ? undefined : search.maxAgeDays;
+        for await (const rows of cataloguePostingBatches(db, ids, ageLimit)) {
+            for (const row of rows) {
                 if (employerId && row.company_id !== employerId) continue;
                 const company = matchedEmployers.get(row.company_id);
                 if (company?.last_listing_complete === false && row.last_seen_at !== company.last_success_at) continue;
@@ -195,8 +193,6 @@ const baseHandler: Handler = async (event) => {
                 }
                 if (eligible.has(row.company_id) && !hidden.has(row.id) && /^https:\/\//i.test(row.apply_url)) postings.push(posting);
             }
-            if ((result.data?.length ?? 0) < 500)
-                break;
         }
         const page = searchPostings(postings, parsed.data, { ...parsed.data, companies, employerId });
         const employerMatches = companies.filter(company => matched.has(company.id)).map(company => {
