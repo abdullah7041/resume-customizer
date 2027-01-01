@@ -102,8 +102,8 @@ export function JobFeedSection({ onMatchPosting }: JobFeedSectionProps) {
   const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
   const resumeVerificationKey = activeLibraryResume ? `${activeLibraryResume.id}:${activeLibraryResume.fingerprint}:${language}:${lastLoadedAt ?? 0}` : '';
   const verificationLimit = verificationLimitState.key === resumeVerificationKey ? verificationLimitState.count : 10;
-  const [requestedResumeKey, setRequestedResumeKey] = useState<string | null>(null);
-  const verificationRequested = Boolean(resumeVerificationKey && requestedResumeKey === resumeVerificationKey);
+  const [verificationRequest, setVerificationRequest] = useState<{ key: string; initialIds: string[] }>();
+  const verificationRequested = !!resumeVerificationKey && verificationRequest?.key === resumeVerificationKey;
   const verificationKey = useCallback((postingId: string) => `${postingId}:${resumeVerificationKey}`, [resumeVerificationKey]);
   const evidenceInput = JSON.stringify({ sources: candidateEvidence(resume), claimedSkills: (resume?.skills ?? []).flatMap((skill) => [skill.name, ...skill.keywords ?? []]).filter(Boolean).slice(0, 100) });
   const [profileResult, setProfileResult] = useState<{ key: string; input: string; profile: CandidateProfile | null } | null>(null);
@@ -121,13 +121,13 @@ export function JobFeedSection({ onMatchPosting }: JobFeedSectionProps) {
   // A late ranking change can replace the first ten jobs after checks have
   // started. Bound the wait to the profile request timeout and ignore late
   // ranking data for that verification key after falling back to title matches.
-  const waitingForRanking = verificationRequested && !titleOnly &&
+  const rankingPending = verificationRequested && !titleOnly &&
     (!hasProfileResult || (profile !== null && !requirements));
   useEffect(() => {
-    if (!waitingForRanking) return;
+    if (!rankingPending) return;
     const timer = setTimeout(() => setFallbackKey(resumeVerificationKey), 25_000);
     return () => clearTimeout(timer);
-  }, [waitingForRanking, resumeVerificationKey]);
+  }, [rankingPending, resumeVerificationKey]);
   useEffect(() => {
     if (!verificationRequested) return;
     let cancelled = false;
@@ -527,9 +527,16 @@ export function JobFeedSection({ onMatchPosting }: JobFeedSectionProps) {
       : [],
     [feed, activeLibraryResume, verificationLimit, verificationRequested],
   );
-  // Relative-time refreshes rebuild `feed` every minute; IDs, not array identity,
-  // determine whether the verification batch actually changed.
-  const verificationCandidateIdsKey = waitingForRanking ? '[]' : JSON.stringify(verificationCandidates.map(scored => scored.posting.id));
+  // Evidence can rescue a title mismatch. Otherwise, when every job fits,
+  // ranking can only reorder the same checks. Keep their original order so
+  // the worker effect does not abort and resend them when the display changes.
+  const completeBatch = verificationRequested && feed &&
+    feed.kept.length === verificationRequest.initialIds.length &&
+    feed.kept.every(row => verificationRequest.initialIds.includes(row.posting.id)) &&
+    !feed.dropped.some(row => row.reason === 'role');
+  const waitingForRanking = rankingPending && !completeBatch;
+  const verificationCandidateIdsKey = JSON.stringify(completeBatch ? verificationRequest.initialIds
+    : waitingForRanking ? [] : verificationCandidates.map(scored => scored.posting.id));
 
   useEffect(() => {
     const postingIds = JSON.parse(verificationCandidateIdsKey) as string[];
@@ -1001,8 +1008,11 @@ export function JobFeedSection({ onMatchPosting }: JobFeedSectionProps) {
             <p className="text-sm text-muted-foreground">
               {t('jobFeed.subtitle', 'New roles from the company boards you follow, matched against your target role.')}
             </p>
-            {activeLibraryResume && !verificationRequested && (feed?.kept.length ?? 0) > 0 && (
-              <GlassButton variant="secondary" className="mt-2" onClick={() => setRequestedResumeKey(resumeVerificationKey)}>
+            {activeLibraryResume && !verificationRequested && feed && feed.kept.length > 0 && (
+              <GlassButton variant="secondary" className="mt-2" onClick={() => setVerificationRequest({
+                key: resumeVerificationKey,
+                initialIds: feed.kept.slice(0, verificationLimit).map(row => row.posting.id),
+              })}>
                 {t('jobFeed.verification.start', 'Check jobs against my CV')}
               </GlassButton>
             )}

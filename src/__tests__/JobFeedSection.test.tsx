@@ -213,12 +213,55 @@ it.each(['requirements', 'profile', 'offline', 'profile error', 'no evidence', '
   },
 );
 
-it('discards a pending batch on CV switch and only retries a failed check on request', async () => {
+it.each(['first CV', 'reload'])('starts a complete batch immediately without restarting on a late reorder (%s)', async scenario => {
+  const jobs = [
+    posting({ id: 'p2', title: 'Senior AI Engineer II', postedAt: daysAgo(0.1) }),
+    posting({ id: 'p1', postedAt: daysAgo(0.2) }),
+  ];
   mockListTracked.mockResolvedValue({ companies: [company], error: null });
-  mockListPostings.mockResolvedValue({ postings: [posting()], error: null });
+  mockListPostings.mockResolvedValue({ postings: jobs, error: null });
+  mockActiveResume.mockReturnValue({ work: [{ description: 'Used SQL daily' }] });
+  let finishProfile!: () => void;
+  mockProfile.mockReturnValue(new Promise(resolve => { finishProfile = () => resolve({
+    capabilities: [{ skill: 'SQL', aliases: [], sourceId: 'work:0', evidence: 'Used SQL daily' }],
+  }); }));
+  let finishRequirements!: () => void;
+  mockRequirements.mockImplementation(() => new Promise(resolve => { finishRequirements = () => resolve({
+    data: { requirements: { p1: { available: true, lines: ['SQL'] } } }, error: null,
+  }); }));
+  const finishChecks: (() => void)[] = [];
+  mockVerifyFeedPosting.mockImplementation(() => new Promise(resolve => {
+    finishChecks.push(() => resolve({ results: [], failures: [], error: null }));
+  }));
+  if (scenario === 'reload') activateFirstResume();
+  render(<JobFeedSection />);
+  await screen.findByText('Senior AI Engineer II');
+  if (scenario === 'reload') await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Reload' })); });
+  else act(activateFirstResume);
+  fireEvent.click(screen.getByRole('button', { name: 'Check jobs against my CV' }));
+  expect(mockVerifyFeedPosting.mock.calls.map(([id]) => id)).toEqual(['p2', 'p1']);
+  expect(screen.queryByText(/Preparing your job list/)).not.toBeInTheDocument();
+  await act(async () => finishProfile());
+  await act(async () => finishRequirements());
+  expect(screen.getAllByText(/^Senior AI Engineer( II)?$/).map(node => node.textContent)).toEqual(['Senior AI Engineer', 'Senior AI Engineer II']);
+  expect(mockVerifyFeedPosting).toHaveBeenCalledTimes(2);
+  expect(mockVerifyFeedPosting.mock.calls.every(([, , , signal]) => !signal.aborted)).toBe(true);
+  await act(async () => finishChecks.forEach(finish => finish()));
+  expect(mockVerifyFeedPosting).toHaveBeenCalledTimes(2);
+});
+
+it.each(['pending', 'in-flight'])('discards a %s batch on CV switch and retries only on request', async phase => {
+  mockListTracked.mockResolvedValue({ companies: [company], error: null });
+  // A role hidden by its title could still be included by the CV evidence.
+  const hidden = phase === 'pending' ? [posting({ id: 'p2', title: 'Account Executive' })] : [];
+  mockListPostings.mockResolvedValue({ postings: [posting(), ...hidden], error: null });
   mockActiveResume.mockReturnValue({ work: [{ description: 'Used SQL daily' }] });
   let finish!: () => void;
   mockProfile.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(null); }));
+  let finishOldCheck: (() => void) | undefined;
+  if (phase === 'in-flight') mockVerifyFeedPosting.mockImplementationOnce(() => new Promise(resolve => {
+    finishOldCheck = () => resolve({ results: [], failures: [], error: 'offline' });
+  }));
   mockVerifyFeedPosting.mockResolvedValueOnce({ results: [], failures: [], error: 'offline' });
   render(<JobFeedSection />);
   await screen.findByText('Senior AI Engineer');
@@ -229,8 +272,13 @@ it('discards a pending batch on CV switch and only retries a failed check on req
   act(() => useResumeLibraryStore.setState({ activeResumeId: 'other', entries: [
     original, { ...original, id: 'other', fingerprint: 'two', plainText: 'Other CV' },
   ] }));
-  await act(async () => finish());
-  expect(mockVerifyFeedPosting).not.toHaveBeenCalled();
+  await act(async () => { finish(); finishOldCheck?.(); });
+  if (phase === 'in-flight') {
+    expect(mockVerifyFeedPosting).toHaveBeenCalledTimes(1);
+    expect(mockVerifyFeedPosting.mock.calls[0][3].aborted).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Retry failed checks' })).not.toBeInTheDocument();
+    mockVerifyFeedPosting.mockClear();
+  } else expect(mockVerifyFeedPosting).not.toHaveBeenCalled();
   start();
   const retry = await screen.findByRole('button', { name: 'Retry failed checks' });
   expect(mockVerifyFeedPosting).toHaveBeenCalledTimes(1);
