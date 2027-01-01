@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Briefcase, Trash2, Loader2, MessageSquare, ChevronDown, Clock, ExternalLink, MapPin } from 'lucide-react';
 import { GlassCard } from '../ui/GlassCard';
@@ -45,8 +45,13 @@ export function PipelineSection() {
   const [isLoading, setIsLoading] = useState(false);
   const [_error, setError] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
-  const [editingNotesId, setEditingNotesId] = useState<string | null>(null);
-  const [notesDraft, setNotesDraft] = useState('');
+  const [notesEditor, setNotesEditor] = useState<{ id: string; revision: number } | null>(null);
+  const editingNotesId = notesEditor?.id;
+  // Typing should not render all jobs. Keep the draft through a temporary loading screen.
+  const notesDraft = useRef('');
+  const restoreDraft = useCallback((input: HTMLTextAreaElement | null) => {
+    if (input) input.value = notesDraft.current;
+  }, []);
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
   /**
    * Which saved job currently has its description expanded.
@@ -95,13 +100,17 @@ export function PipelineSection() {
   };
 
   const handleUpdateNotes = async (job: JobApplication) => {
-    const { data, error: updateError } = await updateJobApplication(job.id, { notes: notesDraft });
+    const notes = notesDraft.current;
+    const { data, error: updateError } = await updateJobApplication(job.id, { notes });
     if (updateError || !data) {
       setError(t('pipeline.updateFailed', 'Failed to update job'));
       return;
     }
     setJobs((prev) => prev.map((j) => (j.id === job.id ? data : j)));
-    setEditingNotesId(null);
+    // A slow save must not dismiss a newer draft.
+    if (notesDraft.current === notes) {
+      setNotesEditor((current) => current === notesEditor ? null : current);
+    }
   };
 
   const handleDelete = async (id: string) => {
@@ -262,8 +271,9 @@ export function PipelineSection() {
                   <button
                     type="button"
                     onClick={() => {
-                      setEditingNotesId(job.id);
-                      setNotesDraft(job.notes || '');
+                      notesDraft.current = job.notes ?? '';
+                      // A second Edit on the same job also resets its textarea.
+                      setNotesEditor((previous) => ({ id: job.id, revision: (previous?.revision ?? 0) + 1 }));
                     }}
                     className="p-1.5 rounded-lg bg-gray-100 dark:bg-white/5 text-gray-500 hover:text-gray-900 dark:hover:text-white transition-colors"
                     title={t('pipeline.editNotes', 'Edit notes')}
@@ -284,11 +294,12 @@ export function PipelineSection() {
                 </div>
               </div>
 
-              {editingNotesId === job.id && (
+              {notesEditor?.id === job.id && (
                 <div className="mt-3 space-y-2">
                   <textarea
-                    value={notesDraft}
-                    onChange={(e) => setNotesDraft(e.target.value)}
+                    key={notesEditor.revision}
+                    ref={restoreDraft}
+                    onChange={(event) => { notesDraft.current = event.currentTarget.value; }}
                     placeholder={t('pipeline.addNotes', 'Add notes...')}
                     rows={2}
                     className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 text-sm text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 resize-none"
@@ -297,7 +308,7 @@ export function PipelineSection() {
                     <GlassButton variant="secondary" size="sm" onClick={() => handleUpdateNotes(job)}>
                       {t('common.save', 'Save')}
                     </GlassButton>
-                    <GlassButton variant="ghost" size="sm" onClick={() => setEditingNotesId(null)}>
+                    <GlassButton variant="ghost" size="sm" onClick={() => setNotesEditor(null)}>
                       {t('common.cancel', 'Cancel')}
                     </GlassButton>
                   </div>
