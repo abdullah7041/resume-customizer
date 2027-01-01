@@ -3,9 +3,32 @@ import {
   decodeHtmlEntities,
   detectLoginWall,
   extractJobFromHtml,
+  extractJobPostingMicrodata,
   htmlToText,
   normalizeLinkedInUrl,
 } from '../job-page-extract.js';
+
+describe('extractJobPostingMicrodata', () => {
+  it.each(['http', 'https'])('finds a late %s wrapper with mixed-case attribute names', (protocol) => {
+    const html = '<div class="card">Open roles</div>'.repeat(2000) + `
+      <article ITEMTYPE = '${protocol}://schema.org/JobPosting'>
+        <meta itemprop="title" content="Data &amp; AI">
+        <section itemprop="description"><strong>Build</strong> tools.</section>
+      </article>`;
+    expect(extractJobPostingMicrodata(html)).toMatchObject({
+      title: 'Data & AI',
+      description: 'Build tools.',
+    });
+  });
+
+  it('still requires an exact itemtype, even with a matching literal elsewhere', () => {
+    const fields = '<p itemprop="title">Analyst</p><p itemprop="description">Analyze data.</p>';
+    expect(extractJobPostingMicrodata(fields)).toBeNull();
+    expect(extractJobPostingMicrodata(`
+      <!-- https://schema.org/JobPosting -->
+      <div itemtype="https://schema.org/JobPostingExtra">${fields}</div>`)).toBeNull();
+  });
+});
 
 const LONG_DESCRIPTION_HTML = `
   <p>We are hiring a Senior Backend Engineer to join our payments platform team in Riyadh.</p>

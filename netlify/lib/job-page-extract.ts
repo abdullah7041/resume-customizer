@@ -170,6 +170,10 @@ function findBalancedElementEnd(
 
 /** Read a known JobPosting microdata wrapper without clipping nested rich text. */
 export function extractJobPostingMicrodata(html: string) {
+  // The itemtype check below requires this literal in the raw attribute value.
+  // Skip tokenizing every tag on pages without JobPosting markup.
+  if (!html.includes('schema.org/JobPosting')) return null;
+
   const fields: Record<string, string> = {};
   const scanner = createTagScanner();
   let wrapper: RegExpExecArray | null;
