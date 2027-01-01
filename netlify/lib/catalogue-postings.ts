@@ -26,7 +26,7 @@ export async function* cataloguePostingBatches(db: SupabaseClient, ids: string[]
     const { data, count } = await read(0);
     yield data;
     // If the server omits the count, keep the original sequential stop rule.
-    if (count == null) {
+    if (!Number.isSafeInteger(count) || count < data.length) {
         let rows = data;
         for (let offset = pageSize; rows.length === pageSize; offset += pageSize) {
             rows = (await read(offset)).data;
