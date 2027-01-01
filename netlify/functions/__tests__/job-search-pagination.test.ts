@@ -112,7 +112,7 @@ it('continues sequentially when the response has no count', async () => {
     expect(reads.peak).toBe(1);
 });
 
-it('does not return partial results when a counted page is truncated', async () => {
-    catalogue(501, undefined, 502);
+it.each([[501, 502], [1001, 999]])('rejects changed page sizes (%i rows for count %i)', async (total, reported) => {
+    catalogue(total, undefined, reported);
     expect(await search()).toMatchObject({ status: 503, code: 'search_failed' });
 });

@@ -42,7 +42,8 @@ export async function* cataloguePostingBatches(db: SupabaseClient, ids: string[]
         const pages = await Promise.all(batch);
         for (const [index, page] of pages.entries()) {
             const remaining = count - (start + index * pageSize);
-            if (page.data.length < Math.min(pageSize, remaining)) throw new Error('Incomplete catalogue page');
+            // Separate reads do not share a snapshot. Fail on visible drift instead of returning a partial page.
+            if (page.data.length !== Math.min(pageSize, remaining)) throw new Error('Catalogue page size changed');
             yield page.data;
         }
     }
