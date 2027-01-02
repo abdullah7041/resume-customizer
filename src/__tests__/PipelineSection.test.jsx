@@ -3,16 +3,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PipelineSection } from '../components/sections/PipelineSection';
 import { listJobApplications } from '../services/pipeline';
 
+const context = vi.hoisted(() => ({ language: 'en', user: { id: 'user-123' } }));
+
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (_key, fallback) => fallback,
-    i18n: { language: 'en' },
+    i18n: context,
   }),
 }));
 
 vi.mock('../hooks/useAuth', () => ({
   useAuth: () => ({
-    user: { id: 'user-123' },
+    user: context.user,
   }),
 }));
 
@@ -31,6 +33,7 @@ vi.mock('../services/pipeline', () => ({
 describe('PipelineSection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    context.language = 'en';
     listJobApplications.mockResolvedValue({
       data: [{
         id: 'job-123',
@@ -57,6 +60,38 @@ describe('PipelineSection', () => {
       }],
       error: null,
     });
+  });
+
+  it('shares a date formatter across jobs and updates it when the language changes', async () => {
+    const updated = '2026-05-01T00:00:00.000Z';
+    const options = { year: 'numeric', month: 'short', day: 'numeric' };
+    const expected = (locale) => 'Updated: ' + new Date(updated).toLocaleDateString(locale, options);
+    const english = expected('en-US');
+    const arabic = expected('ar-SA');
+    listJobApplications.mockResolvedValue({
+      data: [updated, updated, 'invalid'].map((updated_at, id) => ({
+        id: String(id), updated_at, status: 'saved', company_name: 'Example', job_title: 'Analyst',
+      })),
+      error: null,
+    });
+
+    const NativeDateTimeFormat = Intl.DateTimeFormat;
+    const formatter = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (...args) {
+      return new NativeDateTimeFormat(...args);
+    });
+    try {
+      const { rerender } = render(<PipelineSection />);
+      expect(await screen.findAllByText(english)).toHaveLength(2);
+      expect(screen.getByText('Updated: Invalid Date')).toBeInTheDocument();
+      expect(formatter).toHaveBeenCalledTimes(1);
+
+      context.language = 'ar';
+      rerender(<PipelineSection />);
+      expect(screen.getAllByText(arabic)).toHaveLength(2);
+      expect(formatter).toHaveBeenCalledTimes(2);
+    } finally {
+      formatter.mockRestore();
+    }
   });
 
   it('does not show interview as a pipeline status or quick update', async () => {
