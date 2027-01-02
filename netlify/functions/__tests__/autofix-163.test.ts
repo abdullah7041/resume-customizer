@@ -46,7 +46,8 @@ afterAll(() => vi.unstubAllEnvs());
 it('validates a response through the successor Flash route', async () => {
   const models = provider();
   const result = await executeAiContract('optimize', input).catch((err: Error) => ({ error: err.name }));
-  expect(models).toEqual(['google/gemini-3.5-flash-lite']);
+  expect(models, models.includes('google/gemini-2.5-flash') ? 'retired provider' : 'unexpected route')
+    .toEqual(['google/gemini-3.5-flash-lite']);
   expect(result).toMatchObject({ match_score: 0 });
 });
 it('classifies a provider refusal before charging', async () => {

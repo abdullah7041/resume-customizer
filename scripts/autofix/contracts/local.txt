@@ -1,0 +1,5 @@
+import { expect, it } from 'vitest';
+import { rows } from '../../src/feed.js';
+it('synthetic listings', () => {
+  expect(rows({ postings: ['one', 'two'] }), 'missing synthetic listings').toEqual(['one', 'two']);
+});

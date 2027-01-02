@@ -1,10 +1,12 @@
 """Trusted workflow steps. Only allowlisted incident metadata crosses the Sentry boundary."""
 import hashlib
+import math
 import json
 import os
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -76,19 +78,34 @@ def consecutive_failures(pages, reset_after):
     return failures
 
 
-def claim():
-    issue, _, _, _ = incident()
+def reserve_month(repo):
+    # An interrupted/ambiguous run retains its full allowance until the monthly reset.
+    prefix = "autofix-reserve/" + datetime.now(timezone.utc).strftime("%Y-%m") + "/"
+    prior = {item["ref"] for page in refs(repo, prefix) for item in page}
+    if len(prior) >= 10:
+        return False
+    write_ref(repo, prefix + os.environ["GITHUB_RUN_ID"])
+    return True
+
+
+def claim(preview=False):
+    from contracts import family
+    issue, release, signal, _ = incident()
     repo = os.environ["GITHUB_REPOSITORY"]
     prefix = f"codex/autofix-{issue}-"
     if os.getenv("AUTOFIX_ENABLED") != "true":
         return decision("disabled")
+    if not family(signal):
+        return decision("diagnosis_only")
+    if release == "unknown":
+        return decision("unknown_release")
     results = refs(repo, "autofix-result/")
     if consecutive_failures(results, int(os.getenv("AUTOFIX_RESET_AFTER_RUN") or "0")) >= 3:
         return decision("circuit_open")
     # One workflow queue serializes the PR cap, claims and publication.
     pulls = json.loads(gh("api", "--paginate", "--slurp", f"repos/{repo}/pulls?state=open&per_page=100"))
     heads = [p["head"]["ref"] for page in pulls for p in page
-             if (p["head"]["repo"] or {}).get("full_name") == repo and p["head"]["ref"].startswith("codex/autofix-")]
+             if (p["head"]["repo"] or {}).get("full_name") == repo and re.match(r"^codex/autofix-[0-9]+-", p["head"]["ref"])]
     if any(head.startswith(prefix) for head in heads):
         return decision("existing_pr")
     if len(heads) >= 3:
@@ -102,12 +119,12 @@ def claim():
     key = f"autofix-claim/{project}/{issue}/"
     previous = {item["ref"].removeprefix("refs/tags/" + key)
                 for page in refs(repo, key) for item in page}
-    if attempt == 2 and previous == {f"{run_id}-1"}:
-        if any(item["ref"] == f"refs/tags/autofix-result/{run_id}-1-success"
-               for page in results for item in page):
-            return decision("already_published")
-    elif attempt != 1 or previous:
+    if attempt != 1 or previous:
         return decision("duplicate_or_attempt_limit")
+    if preview:
+        return decision("eligible", True)
+    if repo == "abdullah7041/resume-customizer" and not reserve_month(repo):
+        return decision("budget_exhausted")
     write_ref(repo, f"{key}{run_id}-{attempt}")
     return decision("claimed", True)
 
@@ -117,7 +134,9 @@ def budget_status(data):
     if (data.get("limit_reset") != "monthly" or type(cap) not in (float, int) or not 0 < cap <= 5
             or data.get("include_byok_in_limit") is not True or type(remaining) not in (float, int)):
         return "budget_unconfirmed"
-    return "ready" if remaining > 0 else "budget_exhausted"
+    if not math.isfinite(remaining) or remaining > cap:
+        return "budget_unconfirmed"
+    return "ready" if remaining >= 0.50 else "budget_exhausted"
 
 
 def budget():
@@ -129,6 +148,7 @@ def budget():
     except (OSError, KeyError, ValueError):
         status = "budget_unconfirmed"
     output("status", status)
+    print(status)
 
 
 def telegram(message):
@@ -146,7 +166,7 @@ def telegram(message):
 
 
 STATUS = {
-    "budget_exhausted": "The monthly repair budget is exhausted.",
+    "budget_exhausted": "The monthly repair budget is exhausted or cannot cover the next reservation.",
     "budget_unconfirmed": "Could not confirm a dedicated OpenRouter key capped at $5 monthly. Investigation paused.",
     "policy_unverified": "Main has no verified pull request rule. Configure a ruleset with no repair identity bypass.",
     "unknown_release": "The event did not identify a deployed commit on main. Investigation needs a release SHA.",
@@ -186,9 +206,15 @@ def report():
         status = STATUS.get(os.getenv("STATUS"), STATUS["unverified"])
     description = OUTCOMES.get(signal, f"The {signal} workflow reported {kind}.")
     message = f"Watheq · Sentry issue {issue}\n{description}\nRelease: {release[:12]}\n{status}\nEvidence: {run}"
-    print(json.dumps({"issue": issue, "outcome": "pr_open" if has_pr else "failed", "pr": pr if has_pr else None, "reason": status}))
+    outcome = os.getenv("STATUS", "")
+    result = "failed"
+    if has_pr and outcome == "ready":
+        result = "success"
+    elif not has_pr and outcome in {"upstream", "unreproduced", "budget_exhausted", "budget_unconfirmed",
+                                    "unknown_release", "policy_unverified", "stale", "paused"}:
+        result = "neutral"
+    print(json.dumps({"issue": issue, "outcome": result, "pr": pr if has_pr else None, "reason": status}))
     if os.getenv("GH_TOKEN"):
-        result = "success" if has_pr else "failed"
         write_ref(repo, f"autofix-result/{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}-{result}")
     failures = []
     if not has_pr and os.getenv("SENTRY_COMMENT_TOKEN"):
@@ -196,8 +222,6 @@ def report():
             sentry_comment(issue, message)
         except (OSError, ValueError):
             failures.append("Sentry diagnosis delivery failed")
-    elif not has_pr:
-        failures.append("Sentry comment credential unavailable")
     try:
         send_report(message)
     except (OSError, RuntimeError, ValueError):
@@ -222,8 +246,10 @@ def sentry_comment(issue, message):
 def send_report(message):
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
         print(message, file=stream)
-    telegram(message)
+    if os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_CHAT_ID"):
+        telegram(message)
 
 
 if __name__ == "__main__":
-    {"claim": claim, "budget": budget, "report": report, "location": source_location}[sys.argv[1]]()
+    {"claim": claim, "preview": lambda: claim(True), "budget": budget,
+     "report": report, "location": source_location}[sys.argv[1]]()

@@ -44,7 +44,7 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(github.call_count, 2)
         self.assertEqual(self.out.read_text().strip(), "new=false")
 
-    def test_manual_retry_allowed_once_across_releases(self):
+    def test_manual_retry_cannot_repeat_spending(self):
         def github(*args):
             if any("autofix-claim/" in arg for arg in args):
                 return '[[{"ref":"refs/tags/autofix-claim/18/42/1234-1"}]]'
@@ -53,7 +53,7 @@ class RepairTests(unittest.TestCase):
             incident.claim()
         with patch.object(incident, "gh", side_effect=github), patch.dict(os.environ, GITHUB_RUN_ATTEMPT="3"):
             incident.claim()
-        self.assertEqual(self.out.read_text().splitlines(), ["new=true", "new=false"])
+        self.assertEqual(self.out.read_text().splitlines(), ["new=false", "new=false"])
 
     def test_circuit_tracks_terminal_failures_and_manual_reset(self):
         pages = [[{"ref": f"refs/tags/autofix-result/{i}-1-{result}"} for i, result in
@@ -84,12 +84,12 @@ class RepairTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify(before, after)
 
-    def test_known_pr_with_unconfirmed_draft_does_not_count_as_a_failed_publication(self):
+    def test_unconfirmed_draft_preserves_link_but_is_not_success(self):
         pr = "https://github.com/owner/repo/pull/42"
         with patch.dict(os.environ, PR_URL=pr, STATUS="draft_unconfirmed", GH_TOKEN="fixture"), \
                 patch.object(incident, "write_ref") as recorded, patch.object(incident, "send_report") as send:
             incident.report()
-        recorded.assert_called_once_with("owner/repo", "autofix-result/1234-1-success")
+        recorded.assert_called_once_with("owner/repo", "autofix-result/1234-1-failed")
         self.assertIn("Confirm its draft state", send.call_args.args[0])
         self.assertIn(pr, send.call_args.args[0])
         self.assertNotIn("before merging", send.call_args.args[0])

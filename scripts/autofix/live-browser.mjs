@@ -65,15 +65,20 @@ export async function checkBrowserHandoff(origin, supabase) {
       localStorage.setItem('watheq:privateValue:' + encodeURIComponent(owner) + ':watheq:resumeData', resume);
     }, origin, 'sb-' + new URL(supabase).hostname.split('.')[0] + '-auth-token', session);
     await page.goto(origin + '/?tab=job-feed', { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await page.waitForFunction(title => [...document.querySelectorAll('article h3')].some(h => h.textContent === title), {}, selected.title);
+    const shown = await page.waitForFunction(titles => titles.every(title =>
+      [...document.querySelectorAll('article h3')].some(h => h.textContent === title)), {}, postings.map(p => p.title))
+      .catch(error => { if (error.name !== 'TimeoutError') throw error; });
+    if (!shown) return { passed: false, stage: 'feed', observation: 'Synthetic listings missing.' };
     await page.evaluate(title => {
       const heading = [...document.querySelectorAll('article h3')].find(h => h.textContent === title);
       const button = [...heading.closest('article').querySelectorAll('button')].find(b => /review.*tailor|راجع وخصّص/i.test(b.textContent));
       if (!button || button.disabled) throw new Error('Handoff unavailable');
       button.click();
     }, selected.title);
-    await page.waitForFunction(text => document.querySelector('#jobDescription')?.value === text, {}, description);
-    return { passed: fetchedSelected, observation: fetchedSelected
+    const matched = await page.waitForFunction(text => document.querySelector('#jobDescription')?.value === text, {}, description)
+      .catch(error => { if (error.name !== 'TimeoutError') throw error; });
+    if (!matched) return { passed: false, stage: 'handoff', observation: 'Selected description missing or changed.' };
+    return { passed: fetchedSelected, stage: 'handoff', observation: fetchedSelected
       ? 'The deployed browser opened the second synthetic job and placed its exact description in the match editor.'
       : 'The browser did not request the selected posting.' };
   } finally { await browser.close(); }
