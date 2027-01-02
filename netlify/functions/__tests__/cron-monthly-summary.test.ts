@@ -56,6 +56,48 @@ describe('cron-monthly-summary reporting', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
+  it('keeps each recipient’s transactions, date formatting and batch order on a retry after a failed read', async () => {
+    const one = 'one@example.invalid';
+    const two = 'two@example.invalid';
+    const now = new Date().toISOString();
+    mocks.listUsers.mockResolvedValue({ data: { users: [{ email: two }, { email: one }] } });
+    const credits = [
+      { email: one, credits_total: 20, credits_remaining: 15, last_reset_date: '2026-01-15T12:00:00' },
+      { email: two, credits_total: 0, credits_remaining: 0, last_reset_date: 'invalid' },
+    ];
+    const transactions = [
+      { email: one, amount: -3, feature: 'match', created_at: now },
+      { email: two, amount: 4, feature: 'gift', created_at: now },
+      { email: one, amount: -2, feature: 'match', created_at: now },
+      { email: one, amount: -1, feature: 'expired', created_at: '2000-01-01' },
+      { email: one, amount: -1, feature: 'undated', created_at: 'invalid' },
+      { email: one.toUpperCase(), amount: -5, feature: 'match', created_at: now },
+    ];
+    const gte = vi.fn()
+      .mockResolvedValueOnce({ data: null, error: new Error('read failed') })
+      .mockResolvedValueOnce({ data: transactions, error: null });
+    mocks.from.mockImplementation(table => table === 'credit_transactions'
+      ? { select: () => ({ gte }) }
+      : { select: () => Promise.resolve({ data: credits, error: null }) });
+    mocks.sendBatch.mockResolvedValue({ successCount: 2, failureCount: 0, errors: [] });
+
+    const { handler } = await import('../cron-monthly-summary.js');
+    const run = () => handler(buildEvent(), {} as HandlerContext, () => {});
+    await expect(run()).resolves.toMatchObject({ statusCode: 500 });
+    expect(mocks.sendBatch).not.toHaveBeenCalled();
+    await expect(run()).resolves.toMatchObject({ statusCode: 200 });
+    expect(mocks.sendBatch).toHaveBeenCalledExactlyOnceWith([
+      { email: two, userName: 'two', language: 'en', stats: {
+        totalUsed: 0, remaining: 0, totalActions: 1, usagePercentage: 0,
+        nextResetDate: 'Invalid Date', breakdown: { gift: { count: 1, credits: 0 } },
+      } },
+      { email: one, userName: 'one', language: 'en', stats: {
+        totalUsed: 5, remaining: 15, totalActions: 2, usagePercentage: 0.25,
+        nextResetDate: 'February 14, 2026', breakdown: { match: { count: 2, credits: 5 } },
+      } },
+    ]);
+  });
+
   it('counts the summaries that were delivered, not the ones it tried to send', async () => {
     // Reporting every recipient as processed regardless of outcome makes a run
     // where the provider rejected two of three look identical to a clean one —

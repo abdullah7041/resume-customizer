@@ -92,7 +92,15 @@ const handler: Handler = async (event) => {
       throw new Error('Failed to retrieve transaction history');
     }
 
-    // Build usage stats by user
+    // Keep the database order within each exact email, without rescanning every row per user.
+    const transactionsByEmail = new Map<string, NonNullable<typeof recentTransactions>>();
+    for (const transaction of recentTransactions ?? []) {
+      const existing = transactionsByEmail.get(transaction.email);
+      if (existing) existing.push(transaction);
+      else transactionsByEmail.set(transaction.email, [transaction]);
+    }
+
+    const resetDateFormatter = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
     const userStatsMap = new Map<string, UserStats>();
 
     for (const user of authUsers.users) {
@@ -106,8 +114,8 @@ const handler: Handler = async (event) => {
       }
 
       // Filter transactions for this user from past month
-      const userTransactions = (recentTransactions || []).filter(
-        (t) => t.email === userEmail && t.created_at && new Date(t.created_at) >= thirtyDaysAgo
+      const userTransactions = (transactionsByEmail.get(userEmail) ?? []).filter(
+        (t) => t.created_at && new Date(t.created_at) >= thirtyDaysAgo
       );
 
       // Calculate stats
@@ -141,7 +149,7 @@ const handler: Handler = async (event) => {
         remaining: userCredits.credits_remaining,
         totalActions,
         usagePercentage,
-        nextResetDate: nextResetDate.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
+        nextResetDate: Number.isNaN(nextResetDate.getTime()) ? 'Invalid Date' : resetDateFormatter.format(nextResetDate),
         breakdown,
       };
 
