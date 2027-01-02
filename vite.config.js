@@ -79,6 +79,10 @@ export default defineConfig({
         // NOTE: manualChunks function form is deprecated in Vite 8 (Rolldown)
         // but still works via compatibility layer. Migrate to codeSplitting when ready.
         manualChunks(id) {
+          // Keep shared Vite and Oxc helpers out of lazy PDF export code.
+          if (id.includes("vite/preload-helper") || id.includes("@oxc-project+runtime")) {
+            return "vendor-helpers";
+          }
           if (id.includes("node_modules")) {
             // ===== REACT-I18NEXT - MUST be with React =====
             // IMPORTANT: react-i18next uses React.createContext internally

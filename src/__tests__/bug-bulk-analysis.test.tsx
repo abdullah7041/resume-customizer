@@ -502,6 +502,34 @@ describe('BulkAnalysisSection', () => {
     });
   });
 
+  it('keeps the assessment available when PDF loading fails and retries without another match', async () => {
+    const resumeText = 'Synthetic API experience';
+    const jobSnapshot = 'API engineer';
+    const context = await createAssessmentContext({ resumeText, jobDescription: jobSnapshot,
+      language: 'en', kind: 'match', isOptimized: false, rubricVersion: 'match-v1' });
+    const analysis = { score: 65, topHits: ['API'], missingKeywords: [] };
+    window.localStorage.setItem('watheq:bulkAnalysis', JSON.stringify([{
+      id: 'one', name: 'candidate.pdf', status: 'completed', plainText: resumeText, analysis,
+      assessment: { context, jobSnapshot, requestId: 'one', createdAt: '2026-09-26T00:00:00Z', result: analysis },
+    }]));
+    render(<BulkAnalysisSection jobDescription={jobSnapshot} />);
+    const button = await screen.findByRole('button', { name: 'Export Report' });
+    await waitFor(() => expect(button).toBeEnabled());
+    const calls = vi.mocked(fetch).mock.calls.length;
+    vi.doMock('jspdf-autotable', () => { throw new Error('Offline'); });
+    try {
+      fireEvent.click(button);
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the PDF tools');
+      expect(mockPdfSave).not.toHaveBeenCalled();
+    } finally {
+      vi.doMock('jspdf-autotable', () => ({ default: vi.fn() }));
+    }
+    fireEvent.click(button);
+    await waitFor(() => expect(mockPdfSave).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(calls);
+  });
+
   it('labels a low highest score as relative and does not show duplicate coverage', async () => {
     mockParseResume.mockResolvedValue({ plainText: 'Limited relevant experience' });
     (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, status: 200,

@@ -30,6 +30,7 @@
       "reportMissingKeywords": "Requirements needing evidence:",
       "reportRealityCheck": "Evidence and risk summary:",
       "printOrSave": "Print / Save as PDF",
+      "pdfLoadFailed": "Could not load the PDF tools. Reconnect and try exporting again. If it still fails, save your work before reloading the page.",
       "popupBlocked": "Could not open the print window. Allow popups and try again.",
       "emptyTitle": "Ready to Analyze",
       "emptyDesc": "Upload multiple resume versions to see which one matches the job best.",
